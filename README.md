@@ -41,6 +41,8 @@ On first request, the Worker automatically initializes all D1 tables and synthes
 
 ## 3. Security Locks (PBKDF2-SHA256)
 
-- **Global Lock** (`scope = 'global'`): Disabled by default (toggleable from the top header **Global Lock** button). Default demo PIN: `1234` (customizable + auto-lock timer + pause/continue playback option).
-- **Dashboard Lock** (`scope = 'dashboard'`): Enabled by default to protect Creator Studio analytics, moderation, and algorithm sliders. Default demo passcode: `4242`.
+- **Global Lock** (`scope = 'global'`): Disabled by default (toggleable from the top header **Global Lock** button). Passcode is set via `GLOBAL_LOCK_PASSCODE` in `.dev.vars` locally and as a Cloudflare Worker secret in production. Supports auto-lock timer and pause/continue playback.
+- **Dashboard Lock** (`scope = 'dashboard'`): Enabled by default to protect Creator Studio analytics, moderation, and algorithm sliders. Passcode is set via `DASHBOARD_LOCK_PASSCODE` in `.dev.vars` locally and as a Cloudflare Worker secret in production.
 - Both store per-scope 16-byte random salts + 100,000-iteration PBKDF2-SHA256 hashes in `lock_states`, enforce brute-force cooldowns (`max_attempts = 5`), and issue short-lived hashed session tokens in `lock_sessions`.
+
+> Passcodes are never stored in source code or committed to version control. See `.dev.vars.example` for the required environment variable names.
