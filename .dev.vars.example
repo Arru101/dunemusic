@@ -1,0 +1,6 @@
+# Copy this file to .dev.vars and fill in your values.
+# .dev.vars is gitignored and never committed.
+
+CLOUDFLARE_ACCOUNT_EMAIL="your-email@example.com"
+GLOBAL_LOCK_PASSCODE="your-global-passcode"
+DASHBOARD_LOCK_PASSCODE="your-dashboard-passcode"

@@ -169,8 +169,15 @@ export async function ensureSchemaAndSeed(env: Env): Promise<void> {
   const existingLocks = await env.DB.prepare(`SELECT scope FROM lock_states`).all<{ scope: string }>();
   const scopes = new Set(existingLocks.results.map((r) => r.scope));
 
+  const globalPasscode = env.GLOBAL_LOCK_PASSCODE;
+  const dashPasscode = env.DASHBOARD_LOCK_PASSCODE;
+
+  if (!globalPasscode || !dashPasscode) {
+    throw new Error('GLOBAL_LOCK_PASSCODE and DASHBOARD_LOCK_PASSCODE must be set in environment secrets.');
+  }
+
   if (!scopes.has('global')) {
-    const globalHash = await hashPasscode('1241');
+    const globalHash = await hashPasscode(globalPasscode);
     await env.DB.prepare(
       `INSERT INTO lock_states (
         scope, enabled, passcode_hash, salt, is_default_passcode,
@@ -183,7 +190,7 @@ export async function ensureSchemaAndSeed(env: Env): Promise<void> {
   }
 
   if (!scopes.has('dashboard')) {
-    const dashHash = await hashPasscode('arru');
+    const dashHash = await hashPasscode(dashPasscode);
     await env.DB.prepare(
       `INSERT INTO lock_states (
         scope, enabled, passcode_hash, salt, is_default_passcode,
@@ -195,10 +202,10 @@ export async function ensureSchemaAndSeed(env: Env): Promise<void> {
       .run();
   }
 
-  // One-time idempotent migration for existing D1 DBs to enforce Global Lock ('1241') & Dashboard Lock ('arru')
-  const mig = await env.DB.prepare(`SELECT id FROM schema_migrations WHERE id = 'v2_locks_1241_arru'`).first();
+  // One-time idempotent migration for existing D1 DBs to enforce lock passcodes from env secrets
+  const mig = await env.DB.prepare(`SELECT id FROM schema_migrations WHERE id = 'v3_locks_env_secrets'`).first();
   if (!mig) {
-    const [gHash, dHash] = await Promise.all([hashPasscode('1241'), hashPasscode('arru')]);
+    const [gHash, dHash] = await Promise.all([hashPasscode(globalPasscode), hashPasscode(dashPasscode)]);
     await env.DB.batch([
       env.DB.prepare(
         `UPDATE lock_states SET enabled = 1, passcode_hash = ?, salt = ?, is_default_passcode = 0, failed_attempts = 0, locked_until = 0, updated_at = ? WHERE scope = 'global'`
@@ -207,7 +214,7 @@ export async function ensureSchemaAndSeed(env: Env): Promise<void> {
         `UPDATE lock_states SET enabled = 1, passcode_hash = ?, salt = ?, is_default_passcode = 0, failed_attempts = 0, locked_until = 0, updated_at = ? WHERE scope = 'dashboard'`
       ).bind(dHash.hash, dHash.salt, now),
       env.DB.prepare(`DELETE FROM lock_sessions`),
-      env.DB.prepare(`INSERT INTO schema_migrations (id, applied_at) VALUES ('v2_locks_1241_arru', ?)`).bind(now),
+      env.DB.prepare(`INSERT INTO schema_migrations (id, applied_at) VALUES ('v3_locks_env_secrets', ?)`).bind(now),
     ]);
   }
 

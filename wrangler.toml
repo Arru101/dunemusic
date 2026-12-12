@@ -31,5 +31,8 @@ bucket_name = "dune-music-media"
 
 [vars]
 APP_NAME = "Dune Music"
-CLOUDFLARE_ACCOUNT_EMAIL = "armaankks9017@gmail.com"
 MAX_UPLOAD_BYTES = "52428800"
+# CLOUDFLARE_ACCOUNT_EMAIL and lock passcodes are stored as secrets via:
+#   npx wrangler secret put CLOUDFLARE_ACCOUNT_EMAIL
+#   npx wrangler secret put GLOBAL_LOCK_PASSCODE
+#   npx wrangler secret put DASHBOARD_LOCK_PASSCODE

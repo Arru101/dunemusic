@@ -328,7 +328,7 @@ app.get('/api/health', (c) => {
   return c.json({
     ok: true,
     service: 'dune-music-worker',
-    account: c.env.CLOUDFLARE_ACCOUNT_EMAIL ?? 'armaankks9017@gmail.com',
+    account: c.env.CLOUDFLARE_ACCOUNT_EMAIL ?? 'redacted',
     version: getRealtimeVersion(),
     timestamp: Date.now(),
   });

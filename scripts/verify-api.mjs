@@ -5,6 +5,11 @@ async function assert(cond, msg) {
 
 export async function runVerification(base = process.env.BASE_URL || 'http://localhost:5178') {
   const BASE = base;
+  const GLOBAL_PASSCODE = process.env.GLOBAL_LOCK_PASSCODE;
+  const DASH_PASSCODE = process.env.DASHBOARD_LOCK_PASSCODE;
+  if (!GLOBAL_PASSCODE || !DASH_PASSCODE) {
+    throw new Error('GLOBAL_LOCK_PASSCODE and DASHBOARD_LOCK_PASSCODE must be set as environment variables before running verification.');
+  }
 
   // 1. Health & bootstrap locked state
   const healthRes = await fetch(`${BASE}/api/health`);
@@ -41,17 +46,17 @@ export async function runVerification(base = process.env.BASE_URL || 'http://loc
   const badGlobal = await fetch(`${BASE}/api/locks/global/unlock`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(cookieHeader ? { Cookie: cookieHeader } : {}) },
-    body: JSON.stringify({ passcode: '0000' }),
+    body: JSON.stringify({ passcode: 'wrongpasscode' }),
   });
   assert(badGlobal.status === 401, `Expected 401 for wrong global passcode, got ${badGlobal.status}`);
 
-  // 3. Unlock Global Lock with '1241'
+  // 3. Unlock Global Lock with env secret
   const unlockGlobalInit = await fetch(`${BASE}/api/locks/global/unlock`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(cookieHeader ? { Cookie: cookieHeader } : {}) },
-    body: JSON.stringify({ passcode: '1241' }),
+    body: JSON.stringify({ passcode: GLOBAL_PASSCODE }),
   });
-  assert(unlockGlobalInit.ok, `Global unlock with 1241 failed (${unlockGlobalInit.status})`);
+  assert(unlockGlobalInit.ok, `Global unlock failed (${unlockGlobalInit.status})`);
   const globalToken = (await unlockGlobalInit.json()).token;
   const authHeaders = {
     'X-Global-Lock-Token': globalToken,
@@ -167,16 +172,16 @@ export async function runVerification(base = process.env.BASE_URL || 'http://loc
   const badDash = await fetch(`${BASE}/api/locks/dashboard/unlock`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders },
-    body: JSON.stringify({ passcode: 'wrong' }),
+    body: JSON.stringify({ passcode: 'wrongpasscode' }),
   });
   assert(badDash.status === 401, `Expected 401 for wrong dashboard passcode, got ${badDash.status}`);
 
   const unlockDash = await fetch(`${BASE}/api/locks/dashboard/unlock`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders },
-    body: JSON.stringify({ passcode: 'arru' }),
+    body: JSON.stringify({ passcode: DASH_PASSCODE }),
   });
-  assert(unlockDash.ok, `Dashboard unlock with arru failed (${unlockDash.status})`);
+  assert(unlockDash.ok, `Dashboard unlock failed (${unlockDash.status})`);
   const dashToken = (await unlockDash.json()).token;
   const dashHeaders = {
     'X-Dashboard-Lock-Token': dashToken,
