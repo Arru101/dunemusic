@@ -19,7 +19,7 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "dune_music_db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "83bae3e1-fa8e-454d-8af6-41c788bbfcb8"
 migrations_dir = "migrations"
 
 # Cloudflare R2 Object Storage for Audio & Cover Artwork
