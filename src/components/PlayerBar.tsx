@@ -1,0 +1,585 @@
+import { useRef, useState, type CSSProperties } from 'react';
+import {
+  ChevronDown,
+  Heart,
+  ListMusic,
+  Maximize2,
+  Pause,
+  Play,
+  RefreshCw,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type { RepeatMode, TrackDTO } from '../../shared/types';
+import { formatDuration } from '../lib/format';
+import { LiveWaves } from './LiveWaves';
+
+interface PlayerBarProps {
+  track: TrackDTO | null;
+  isPlaying: boolean;
+  isBuffering: boolean;
+  audioError: string | null;
+  analyser: AnalyserNode | null;
+  currentTime: number;
+  duration: number;
+  volume: number;
+  muted: boolean;
+  shuffle: boolean;
+  repeat: RepeatMode;
+  expanded: boolean;
+  onTogglePlay: () => void;
+  onSeek: (time: number) => void;
+  onPrev: () => void;
+  onNext: () => void;
+  onToggleShuffle: () => void;
+  onCycleRepeat: () => void;
+  onVolumeChange: (val: number) => void;
+  onToggleMute: () => void;
+  onToggleFavorite: (track: TrackDTO) => void;
+  onToggleQueue: () => void;
+  onToggleExpanded: (open: boolean) => void;
+  onRetryAudio: () => void;
+}
+
+export function PlayerBar({
+  track,
+  isPlaying,
+  isBuffering,
+  audioError,
+  analyser,
+  currentTime,
+  duration,
+  volume,
+  muted,
+  shuffle,
+  repeat,
+  expanded,
+  onTogglePlay,
+  onSeek,
+  onPrev,
+  onNext,
+  onToggleShuffle,
+  onCycleRepeat,
+  onVolumeChange,
+  onToggleMute,
+  onToggleFavorite,
+  onToggleQueue,
+  onToggleExpanded,
+  onRetryAudio,
+}: PlayerBarProps) {
+  const [seekDraft, setSeekDraft] = useState<number | null>(null);
+  const isDraggingSeekRef = useRef(false);
+
+  if (!track) return null;
+
+  const effectiveDuration = duration > 0 ? duration : track.durationSec || 1;
+  const displayTime = seekDraft !== null ? seekDraft : currentTime;
+  const pct = Math.min(100, Math.max(0, (displayTime / effectiveDuration) * 100));
+
+  return (
+    <>
+      {/* Persistent Minimal Glass Mini-Player with Live Waves */}
+      <div className="mini-player glass-strong">
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: 0,
+            height: 2.5,
+            background: 'var(--border-sand)',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              width: `${pct}%`,
+              height: '100%',
+              background: 'var(--accent-primary)',
+              transition: 'width 160ms linear',
+            }}
+          />
+        </div>
+
+        <div className="mini-player-grid">
+          {/* Left: Live Wave Badge + Song & Artist */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
+            <div
+              onClick={() => onToggleExpanded(true)}
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 12,
+                background: 'var(--accent-soft)',
+                color: 'var(--accent-primary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+                cursor: 'pointer',
+              }}
+              title="Open wave player"
+            >
+              <LiveWaves isPlaying={isPlaying} analyser={analyser} bars={5} height={18} barWidth={3} gap={2} />
+            </div>
+
+            <div style={{ minWidth: 0, cursor: 'pointer' }} onClick={() => onToggleExpanded(true)}>
+              <div
+                style={{
+                  fontWeight: 600,
+                  fontSize: '0.9rem',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {track.title}
+              </div>
+              <div
+                style={{
+                  fontSize: '0.77rem',
+                  color: 'var(--text-secondary)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {audioError ? (
+                  <span style={{ color: 'var(--danger)' }}>Stream interrupted</span>
+                ) : isBuffering ? (
+                  'Buffering...'
+                ) : (
+                  track.artist
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="btn-icon hide-on-mobile"
+              style={{ color: track.isFavorited ? 'var(--accent-primary)' : 'var(--text-secondary)' }}
+              onClick={() => onToggleFavorite(track)}
+              aria-label="Favorite active track"
+              title="Favorite (L)"
+            >
+              <Heart size={16} fill={track.isFavorited ? 'currentColor' : 'none'} />
+            </button>
+          </div>
+
+          {/* Center: Controls & Scrub */}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="btn-icon show-on-mobile-inline"
+                style={{ color: track.isFavorited ? 'var(--accent-primary)' : 'var(--text-secondary)' }}
+                onClick={() => onToggleFavorite(track)}
+                aria-label="Favorite active track"
+              >
+                <Heart size={17} fill={track.isFavorited ? 'currentColor' : 'none'} />
+              </button>
+              <button
+                type="button"
+                className="btn-icon hide-on-mobile"
+                onClick={onToggleShuffle}
+                style={{ color: shuffle ? 'var(--accent-primary)' : 'var(--text-muted)' }}
+                aria-label="Toggle shuffle"
+              >
+                <Shuffle size={15} />
+              </button>
+              <button type="button" className="btn-icon hide-on-mobile" onClick={onPrev} aria-label="Previous">
+                <SkipBack size={17} />
+              </button>
+              {audioError ? (
+                <button type="button" className="btn btn-primary" style={{ padding: '7px 13px' }} onClick={onRetryAudio}>
+                  <RefreshCw size={15} /> Retry
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: 40, height: 40, padding: 0 }}
+                  onClick={onTogglePlay}
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                >
+                  {isPlaying ? <Pause size={17} /> : <Play size={17} style={{ marginLeft: 2 }} />}
+                </button>
+              )}
+              <button type="button" className="btn-icon" onClick={onNext} aria-label="Next">
+                <SkipForward size={17} />
+              </button>
+              <button
+                type="button"
+                className="btn-icon hide-on-mobile"
+                onClick={onCycleRepeat}
+                style={{ color: repeat !== 'off' ? 'var(--accent-primary)' : 'var(--text-muted)' }}
+                aria-label="Cycle repeat"
+              >
+                {repeat === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} />}
+              </button>
+            </div>
+
+            <div
+              className="hide-on-mobile"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                width: 'min(340px, 32vw)',
+              }}
+            >
+              <span className="tabular" style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
+                {formatDuration(displayTime)}
+              </span>
+              <input
+                type="range"
+                className="dune-range"
+                min={0}
+                max={effectiveDuration}
+                step={0.1}
+                value={Math.min(displayTime, effectiveDuration)}
+                onPointerDown={() => {
+                  isDraggingSeekRef.current = true;
+                  setSeekDraft(currentTime);
+                }}
+                onTouchStart={() => {
+                  isDraggingSeekRef.current = true;
+                  setSeekDraft(currentTime);
+                }}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (isDraggingSeekRef.current) {
+                    setSeekDraft(val);
+                  } else {
+                    setSeekDraft(null);
+                    onSeek(val);
+                  }
+                }}
+                onPointerUp={() => {
+                  if (isDraggingSeekRef.current) {
+                    isDraggingSeekRef.current = false;
+                    if (seekDraft !== null) onSeek(seekDraft);
+                    setSeekDraft(null);
+                  }
+                }}
+                onPointerCancel={() => {
+                  isDraggingSeekRef.current = false;
+                  setSeekDraft(null);
+                }}
+                onTouchEnd={() => {
+                  if (isDraggingSeekRef.current) {
+                    isDraggingSeekRef.current = false;
+                    if (seekDraft !== null) onSeek(seekDraft);
+                    setSeekDraft(null);
+                  }
+                }}
+                style={{ flex: 1, '--progress': `${pct}%` } as CSSProperties}
+                aria-label="Seek position"
+              />
+              <span className="tabular" style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
+                {formatDuration(effectiveDuration)}
+              </span>
+            </div>
+          </div>
+
+          {/* Right: Volume, Queue & Expand */}
+          <div className="hide-on-mobile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={onToggleMute}
+              aria-label={muted ? 'Unmute' : 'Mute'}
+            >
+              {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            </button>
+            <input
+              type="range"
+              className="dune-range hide-on-mobile"
+              min={0}
+              max={1}
+              step={0.02}
+              value={muted ? 0 : volume}
+              onChange={(e) => onVolumeChange(Number(e.target.value))}
+              style={{
+                width: 78,
+                '--progress': `${(muted ? 0 : volume) * 100}%`,
+              } as CSSProperties}
+              aria-label="Volume"
+            />
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={onToggleQueue}
+              aria-label="Open queue"
+              title="Queue (Q)"
+            >
+              <ListMusic size={17} />
+            </button>
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={() => onToggleExpanded(true)}
+              aria-label="Expand player"
+              title="Full Player (F)"
+            >
+              <Maximize2 size={15} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Expandable Full-Screen Minimal Wave Player */}
+      {expanded && (
+        <div
+          className="animate-enter"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 65,
+            height: '100dvh',
+            background: 'var(--bg-canvas)',
+            display: 'flex',
+            flexDirection: 'column',
+            padding: 'calc(16px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom))',
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              background: 'radial-gradient(circle at 50% 30%, rgba(212,138,78,0.22) 0%, transparent 60%)',
+            }}
+          />
+
+          <div
+            style={{
+              position: 'relative',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              maxWidth: 880,
+              width: '100%',
+              margin: '0 auto',
+            }}
+          >
+            <button className="btn-glass btn" onClick={() => onToggleExpanded(false)}>
+              <ChevronDown size={17} /> Minimize
+            </button>
+            <button className="btn-glass btn" onClick={onToggleQueue}>
+              <ListMusic size={16} /> Queue
+            </button>
+          </div>
+
+          <div
+            style={{
+              position: 'relative',
+              flex: 1,
+              maxWidth: 500,
+              width: '100%',
+              margin: '24px auto 0',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 26,
+            }}
+          >
+            {/* Live Spectrum Visualizer Card */}
+            <div
+              className="glass-strong"
+              style={{
+                position: 'relative',
+                width: '100%',
+                height: 'clamp(155px, 28dvh, 220px)',
+                borderRadius: 28,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '0 18px',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  width: 240,
+                  height: 240,
+                  borderRadius: '50%',
+                  background: 'radial-gradient(circle, rgba(212,138,78,0.28) 0%, transparent 70%)',
+                  pointerEvents: 'none',
+                  transform: isPlaying ? 'scale(1.15)' : 'scale(0.9)',
+                  transition: 'transform 340ms var(--ease-dune)',
+                }}
+              />
+              <LiveWaves
+                isPlaying={isPlaying}
+                analyser={analyser}
+                variant="spectrum"
+                bars={34}
+                height={130}
+                barWidth={5}
+                gap={5}
+              />
+            </div>
+
+            <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <div style={{ minWidth: 0 }}>
+                <h2 className="font-display" style={{ margin: 0, fontSize: '1.65rem' }}>
+                  {track.title}
+                </h2>
+                <div style={{ color: 'var(--text-secondary)', marginTop: 4 }}>{track.artist}</div>
+              </div>
+
+              <button
+                type="button"
+                className="btn-icon"
+                style={{
+                  width: 44,
+                  height: 44,
+                  color: track.isFavorited ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                  background: 'var(--bg-surface-elevated)',
+                }}
+                onClick={() => onToggleFavorite(track)}
+                aria-label="Favorite track"
+              >
+                <Heart size={21} fill={track.isFavorited ? 'currentColor' : 'none'} />
+              </button>
+            </div>
+
+            <div style={{ width: '100%' }}>
+              <input
+                type="range"
+                className="dune-range"
+                min={0}
+                max={effectiveDuration}
+                step={0.1}
+                value={Math.min(displayTime, effectiveDuration)}
+                onPointerDown={() => {
+                  isDraggingSeekRef.current = true;
+                  setSeekDraft(currentTime);
+                }}
+                onTouchStart={() => {
+                  isDraggingSeekRef.current = true;
+                  setSeekDraft(currentTime);
+                }}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (isDraggingSeekRef.current) {
+                    setSeekDraft(val);
+                  } else {
+                    setSeekDraft(null);
+                    onSeek(val);
+                  }
+                }}
+                onPointerUp={() => {
+                  if (isDraggingSeekRef.current) {
+                    isDraggingSeekRef.current = false;
+                    if (seekDraft !== null) onSeek(seekDraft);
+                    setSeekDraft(null);
+                  }
+                }}
+                onPointerCancel={() => {
+                  isDraggingSeekRef.current = false;
+                  setSeekDraft(null);
+                }}
+                onTouchEnd={() => {
+                  if (isDraggingSeekRef.current) {
+                    isDraggingSeekRef.current = false;
+                    if (seekDraft !== null) onSeek(seekDraft);
+                    setSeekDraft(null);
+                  }
+                }}
+                style={{ width: '100%', '--progress': `${pct}%` } as CSSProperties}
+                aria-label="Seek position"
+              />
+              <div
+                className="tabular"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: '0.78rem',
+                  color: 'var(--text-secondary)',
+                  marginTop: 6,
+                }}
+              >
+                <span>{formatDuration(displayTime)}</span>
+                <span>{formatDuration(effectiveDuration)}</span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={onToggleShuffle}
+                aria-label="Toggle shuffle"
+                style={{ color: shuffle ? 'var(--accent-primary)' : 'var(--text-muted)' }}
+              >
+                <Shuffle size={20} />
+              </button>
+              <button type="button" className="btn-icon" style={{ width: 44, height: 44 }} onClick={onPrev} aria-label="Previous track">
+                <SkipBack size={22} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ width: 62, height: 62, padding: 0 }}
+                onClick={onTogglePlay}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isPlaying ? <Pause size={25} /> : <Play size={25} style={{ marginLeft: 3 }} />}
+              </button>
+              <button type="button" className="btn-icon" style={{ width: 44, height: 44 }} onClick={onNext} aria-label="Next track">
+                <SkipForward size={22} />
+              </button>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={onCycleRepeat}
+                aria-label="Cycle repeat"
+                style={{ color: repeat !== 'off' ? 'var(--accent-primary)' : 'var(--text-muted)' }}
+              >
+                {repeat === 'one' ? <Repeat1 size={20} /> : <Repeat size={20} />}
+              </button>
+            </div>
+
+            {/* Volume Control Row */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: 'min(260px, 72%)' }}>
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ width: 34, height: 34 }}
+                onClick={onToggleMute}
+                aria-label={muted ? 'Unmute' : 'Mute'}
+              >
+                {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
+              </button>
+              <input
+                type="range"
+                className="dune-range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={muted ? 0 : volume}
+                onChange={(e) => onVolumeChange(Number(e.target.value))}
+                style={{
+                  flex: 1,
+                  '--progress': `${(muted ? 0 : volume) * 100}%`,
+                } as CSSProperties}
+                aria-label="Full player volume"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

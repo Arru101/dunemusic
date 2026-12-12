@@ -1,0 +1,1464 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  Compass,
+  Heart,
+  ListMusic,
+  Lock,
+  MessageSquare,
+  Moon,
+  Play,
+  Plus,
+  Search,
+  Shield,
+  Sun,
+  Trash2,
+  Upload,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import type { AppSettings, BootstrapResponse, LockPublicState, PlaylistDTO, RepeatMode, TrackDTO } from '../shared/types';
+import { api, getStoredLockToken, setStoredLockToken } from './lib/api';
+import { ToastContainer, type ToastItem } from './components/ToastContainer';
+import { GlobalLockOverlay, GlobalLockSettingsModal } from './components/LockScreens';
+import { DuneLogo } from './components/DuneLogo';
+import { GenreSlider } from './components/GenreSlider';
+import { TrackList } from './components/TrackList';
+import { UploadModal } from './components/UploadModal';
+import { FeedbackModal } from './components/FeedbackModal';
+import { QueueDrawer } from './components/QueueDrawer';
+import { PlayerBar } from './components/PlayerBar';
+import { DashboardView } from './components/DashboardView';
+
+const BOOT_CACHE_KEY = 'dune_boot_cache_v1';
+
+type ViewTab = 'discover' | 'favorites' | 'playlists' | 'dashboard';
+
+const CURATED_CATEGORIES = [
+  'All',
+  'Sad',
+  'Romantic',
+  'Happy',
+  'Bhojpuri',
+  'Bollywood',
+  'Sufi',
+  'Lo-Fi',
+  'Chill',
+  'Ambient',
+  'Electronic',
+  'Acoustic',
+  'Desert Blues',
+  'Party',
+];
+
+const DEFAULT_LOCK: LockPublicState = {
+  scope: 'global',
+  enabled: false,
+  unlocked: true,
+  isDefaultPasscode: true,
+  failedAttempts: 0,
+  maxAttempts: 5,
+  cooldownSeconds: 45,
+  lockedUntil: 0,
+  autoLockMinutes: 0,
+  pauseOnLock: true,
+};
+
+export function App() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    return (localStorage.getItem('dune_theme') as 'light' | 'dark') || 'light';
+  });
+  const [activeTab, setActiveTab] = useState<ViewTab>('discover');
+  const [loading, setLoading] = useState(true);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const [realtimeTick, setRealtimeTick] = useState(0);
+
+  const [tracks, setTracks] = useState<TrackDTO[]>([]);
+  const [trending, setTrending] = useState<TrackDTO[]>([]);
+  const [playlists, setPlaylists] = useState<PlaylistDTO[]>([]);
+  const [genres, setGenres] = useState<string[]>([]);
+
+  const [globalLock, setGlobalLock] = useState<LockPublicState>({
+    ...DEFAULT_LOCK,
+    enabled: true,
+    unlocked: false,
+  });
+  const [dashboardLock, setDashboardLock] = useState<LockPublicState>({
+    ...DEFAULT_LOCK,
+    scope: 'dashboard',
+    enabled: true,
+    unlocked: false,
+  });
+  const [appSettings, setAppSettings] = useState<AppSettings>({
+    uploadsEnabled: true,
+    appName: 'Dune',
+  });
+
+  // Search & Discover category filter
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedGenre, setSelectedGenre] = useState('All');
+
+  // Modals & Drawers
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [lockModalOpen, setLockModalOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [playerExpanded, setPlayerExpanded] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+
+  // Audio Player + Web Audio Analyser for live waves
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const preloadRef = useRef<HTMLAudioElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+
+  const [currentTrack, setCurrentTrack] = useState<TrackDTO | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(() => Number(localStorage.getItem('dune_volume') ?? 0.85));
+  const [muted, setMuted] = useState(false);
+  const [shuffle, setShuffle] = useState(false);
+  const [repeat, setRepeat] = useState<RepeatMode>('off');
+
+  const [manualQueue, setManualQueue] = useState<TrackDTO[]>([]);
+  const [smartQueue, setSmartQueue] = useState<TrackDTO[]>([]);
+  const [loadingSmart, setLoadingSmart] = useState(false);
+  const [playHistory, setPlayHistory] = useState<TrackDTO[]>([]);
+  const progressReportedRef = useRef<Set<string>>(new Set());
+
+  const broadcastRef = useRef<BroadcastChannel | null>(null);
+  const lastSyncRef = useRef<{ version: number; trackCount: number; lastUpdated: number }>({
+    version: 0,
+    trackCount: 0,
+    lastUpdated: 0,
+  });
+
+  const addToast = useCallback((title: string, message?: string, tone: 'success' | 'error' | 'info' = 'info') => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, title, message, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3600);
+  }, []);
+
+  const ensureAudioAnalyser = useCallback(async () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!audioCtxRef.current) {
+      try {
+        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new Ctx();
+        const source = ctx.createMediaElementSource(audio);
+        const node = ctx.createAnalyser();
+        node.fftSize = 128;
+        node.smoothingTimeConstant = 0.78;
+        source.connect(node);
+        node.connect(ctx.destination);
+        audioCtxRef.current = ctx;
+        setAnalyser(node);
+      } catch {
+        // Fallback organic wave animation stays active
+      }
+    }
+    if (audioCtxRef.current?.state === 'suspended') {
+      await audioCtxRef.current.resume().catch(() => undefined);
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('dune_theme', theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#16120F' : '#F5EFE6');
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      setOnline(true);
+      addToast('Online', undefined, 'success');
+    };
+    const onOffline = () => {
+      setOnline(false);
+      addToast('Offline', 'Connection lost', 'error');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [addToast]);
+
+  const loadBootstrap = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const data = await api.bootstrap();
+        setTracks(data.tracks);
+        setTrending(data.trending);
+        setPlaylists(data.playlists);
+        setGenres(['All', ...data.genres]);
+        setGlobalLock(data.locks.global);
+        setDashboardLock(data.locks.dashboard);
+        if (data.appSettings) {
+          setAppSettings(data.appSettings);
+          document.title = `${data.appSettings.appName} — Music`;
+        }
+
+        if (data.locks.global.enabled && !data.locks.global.unlocked) {
+          setStoredLockToken('global', null);
+          try {
+            localStorage.removeItem(BOOT_CACHE_KEY);
+          } catch {
+            // ignore
+          }
+        } else {
+          try {
+            const snap: Pick<BootstrapResponse, 'tracks' | 'trending' | 'playlists' | 'genres' | 'appSettings' | 'locks'> = {
+              tracks: data.tracks,
+              trending: data.trending,
+              playlists: data.playlists,
+              genres: data.genres,
+              appSettings: data.appSettings,
+              locks: data.locks,
+            };
+            localStorage.setItem(BOOT_CACHE_KEY, JSON.stringify(snap));
+          } catch {
+            // ignore quota errors
+          }
+        }
+        if (data.locks.dashboard.enabled && !data.locks.dashboard.unlocked) {
+          setStoredLockToken('dashboard', null);
+        }
+
+        if (data.tracks.length > 0) {
+          const validIds = new Set(data.tracks.map((t) => t.id));
+          setManualQueue((prev) => prev.filter((q) => validIds.has(q.id)));
+          setSmartQueue((prev) => prev.filter((q) => validIds.has(q.id)));
+          setPlayHistory((prev) => prev.filter((q) => validIds.has(q.id)));
+        }
+
+        setCurrentTrack((prev) => {
+          if (!prev) return prev;
+          return data.tracks.find((t) => t.id === prev.id) ?? prev;
+        });
+
+        if (data.locks.global.enabled && !data.locks.global.unlocked && data.locks.global.pauseOnLock) {
+          if (audioRef.current && !audioRef.current.paused) {
+            audioRef.current.pause();
+            setIsPlaying(false);
+          }
+        }
+      } catch (err) {
+        if (!silent) addToast('Load error', (err as Error).message, 'error');
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [addToast]
+  );
+
+  useEffect(() => {
+    let hydrated = false;
+    try {
+      const raw = localStorage.getItem(BOOT_CACHE_KEY);
+      if (raw && getStoredLockToken('global')) {
+        const cached = JSON.parse(raw) as Partial<BootstrapResponse>;
+        if (cached.tracks && cached.tracks.length > 0 && cached.locks?.global?.unlocked !== false) {
+          setTracks(cached.tracks);
+          setTrending(cached.trending ?? cached.tracks);
+          setPlaylists(cached.playlists ?? []);
+          setGenres(['All', ...(cached.genres ?? [])]);
+          if (cached.locks?.global) setGlobalLock(cached.locks.global);
+          if (cached.locks?.dashboard) setDashboardLock(cached.locks.dashboard);
+          if (cached.appSettings) setAppSettings(cached.appSettings);
+          setLoading(false);
+          hydrated = true;
+        }
+      }
+    } catch {
+      // ignore corrupted cache
+    }
+    loadBootstrap(hydrated);
+  }, [loadBootstrap]);
+
+  const triggerLiveSync = useCallback(() => {
+    loadBootstrap(true);
+    setRealtimeTick((t) => t + 1);
+  }, [loadBootstrap]);
+
+  const notifyOtherTabs = useCallback(() => {
+    try {
+      broadcastRef.current?.postMessage({ ts: Date.now() });
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Real-time sync: BroadcastChannel (0ms tabs) + SSE push (/api/events/stream) + lightweight 5s fallback check
+  useEffect(() => {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel('dune-music-sync');
+      broadcastRef.current = bc;
+      bc.onmessage = () => triggerLiveSync();
+    }
+
+    let sse: EventSource | null = null;
+    if (typeof EventSource !== 'undefined') {
+      sse = new EventSource('/api/events/stream');
+      sse.addEventListener('sync', (ev) => {
+        try {
+          const msg = JSON.parse((ev as MessageEvent).data) as { type?: string };
+          if (msg.type && msg.type !== 'connected') {
+            triggerLiveSync();
+          }
+        } catch {
+          // ignore malformed SSE frame
+        }
+      });
+    }
+
+    const checkVersion = async () => {
+      if (document.hidden) return;
+      try {
+        const v = await api.getSyncVersion();
+        const prev = lastSyncRef.current;
+        if (
+          prev.version !== 0 &&
+          (v.version !== prev.version || v.trackCount !== prev.trackCount || v.lastUpdated !== prev.lastUpdated)
+        ) {
+          lastSyncRef.current = v;
+          triggerLiveSync();
+        } else {
+          lastSyncRef.current = v;
+        }
+      } catch {
+        // ignore poll failure when offline
+      }
+    };
+
+    checkVersion();
+    const versionPoll = window.setInterval(checkVersion, 5000);
+
+    const onVisibility = () => {
+      if (!document.hidden) triggerLiveSync();
+    };
+    const onUnload = () => {
+      sse?.close();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onVisibility);
+    window.addEventListener('beforeunload', onUnload);
+
+    return () => {
+      broadcastRef.current?.close();
+      sse?.close();
+      window.clearInterval(versionPoll);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onVisibility);
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, [triggerLiveSync]);
+
+  // Smart Queue refresh
+  const refreshSmartQueue = useCallback(async (anchorId: string, recentIds: string[]) => {
+    if (!anchorId) return;
+    setLoadingSmart(true);
+    try {
+      const res = await api.getSmartQueue(anchorId, recentIds, 8);
+      setSmartQueue(res.items);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingSmart(false);
+    }
+  }, []);
+
+  const nextCandidate = manualQueue[0] ?? smartQueue[0] ?? null;
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = muted ? 0 : volume;
+    }
+    localStorage.setItem('dune_volume', String(volume));
+  }, [volume, muted]);
+
+  const playTrack = useCallback(
+    async (track: TrackDTO, recordSkipForPrevious = true) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      await ensureAudioAnalyser();
+
+      if (currentTrack?.id === track.id) {
+        if (audio.paused) {
+          try {
+            setAudioError(null);
+            await audio.play();
+            setIsPlaying(true);
+          } catch (err) {
+            setIsPlaying(false);
+            if ((err as Error)?.name !== 'NotAllowedError') {
+              setAudioError('Tap retry to play.');
+            }
+          }
+        } else {
+          audio.pause();
+          setIsPlaying(false);
+        }
+        return;
+      }
+
+      if (recordSkipForPrevious && currentTrack && duration > 4 && currentTime / duration < 0.25) {
+        api
+          .recordPlayEvent({
+            trackId: currentTrack.id,
+            eventType: 'skip',
+            listenedSec: currentTime,
+            durationSec: duration,
+          })
+          .catch(() => undefined);
+      }
+
+      if (currentTrack) {
+        setPlayHistory((prev) => [currentTrack, ...prev.filter((t) => t.id !== currentTrack.id)].slice(0, 25));
+      }
+
+      setAudioError(null);
+      setIsBuffering(true);
+      setCurrentTrack(track);
+      setCurrentTime(0);
+      setDuration(track.durationSec || 0);
+
+      audio.src = track.audioUrl;
+      audio.load();
+      try {
+        await audio.play();
+        setIsPlaying(true);
+        api
+          .recordPlayEvent({
+            trackId: track.id,
+            eventType: 'play',
+            listenedSec: 0,
+            durationSec: track.durationSec,
+          })
+          .then(notifyOtherTabs)
+          .catch(() => undefined);
+      } catch (err) {
+        setIsPlaying(false);
+        setIsBuffering(false);
+        if ((err as Error)?.name === 'NotAllowedError') {
+          addToast('Ready to play', `${track.title} — press Play`, 'info');
+        } else {
+          setAudioError('Tap retry to play.');
+        }
+      }
+
+      const recentIds = [track.id, ...playHistory.slice(0, 6).map((t) => t.id)];
+      refreshSmartQueue(track.id, recentIds);
+    },
+    [addToast, currentTrack, currentTime, duration, ensureAudioAnalyser, notifyOtherTabs, playHistory, refreshSmartQueue]
+  );
+
+  const handleNext = useCallback(
+    (fromEnded = false) => {
+      if (!currentTrack) return;
+      if (fromEnded && repeat === 'one') {
+        if (audioRef.current) {
+          audioRef.current.currentTime = 0;
+          audioRef.current.play().catch(() => undefined);
+        }
+        return;
+      }
+
+      if (manualQueue.length > 0) {
+        const [next, ...rest] = manualQueue;
+        setManualQueue(rest);
+        playTrack(next, !fromEnded);
+        return;
+      }
+
+      if (shuffle && tracks.length > 1) {
+        const pool = tracks.filter((t) => t.id !== currentTrack.id);
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        if (pick) {
+          playTrack(pick, !fromEnded);
+          return;
+        }
+      }
+
+      if (smartQueue.length > 0) {
+        const [next, ...rest] = smartQueue;
+        setSmartQueue(rest);
+        playTrack(next, !fromEnded);
+        return;
+      }
+
+      if (tracks.length > 0) {
+        const idx = tracks.findIndex((t) => t.id === currentTrack.id);
+        const nextIdx = (idx + 1) % tracks.length;
+        if (nextIdx === 0 && repeat === 'off' && fromEnded) {
+          setIsPlaying(false);
+          return;
+        }
+        playTrack(tracks[nextIdx], !fromEnded);
+      }
+    },
+    [currentTrack, manualQueue, playTrack, repeat, shuffle, smartQueue, tracks]
+  );
+
+  const handlePrev = useCallback(() => {
+    if (audioRef.current && audioRef.current.currentTime > 3) {
+      audioRef.current.currentTime = 0;
+      setCurrentTime(0);
+      return;
+    }
+    if (playHistory.length > 0) {
+      const [prev, ...rest] = playHistory;
+      setPlayHistory(rest);
+      playTrack(prev, false);
+      return;
+    }
+    if (tracks.length > 0 && currentTrack) {
+      const idx = tracks.findIndex((t) => t.id === currentTrack.id);
+      const prevIdx = (idx - 1 + tracks.length) % tracks.length;
+      playTrack(tracks[prevIdx], false);
+    }
+  }, [currentTrack, playHistory, playTrack, tracks]);
+
+  const handleToggleFavorite = useCallback(
+    async (track: TrackDTO) => {
+      const nextFav = !track.isFavorited;
+      const delta = nextFav ? 1 : -1;
+
+      const patchList = (list: TrackDTO[]) =>
+        list.map((t) =>
+          t.id === track.id
+            ? { ...t, isFavorited: nextFav, favoriteCount: Math.max(0, t.favoriteCount + delta) }
+            : t
+        );
+
+      setTracks(patchList);
+      setTrending(patchList);
+      setSmartQueue(patchList);
+      setCurrentTrack((prev) =>
+        prev && prev.id === track.id
+          ? { ...prev, isFavorited: nextFav, favoriteCount: Math.max(0, prev.favoriteCount + delta) }
+          : prev
+      );
+
+      try {
+        await api.toggleFavorite(track.id);
+        notifyOtherTabs();
+        addToast(nextFav ? 'Favorited' : 'Removed', track.title, nextFav ? 'success' : 'info');
+      } catch (err) {
+        triggerLiveSync();
+        addToast('Failed', (err as Error).message, 'error');
+      }
+    },
+    [addToast, notifyOtherTabs, triggerLiveSync]
+  );
+
+  const handleLockGlobalNow = useCallback(async () => {
+    try {
+      const res = await api.lockScope('global');
+      setGlobalLock(res.lock);
+      notifyOtherTabs();
+      if (res.lock.pauseOnLock && audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+        setIsPlaying(false);
+      }
+      addToast('Locked', undefined, 'info');
+    } catch (err) {
+      addToast('Lock failed', (err as Error).message, 'error');
+    }
+  }, [addToast, notifyOtherTabs]);
+
+  useEffect(() => {
+    if (!globalLock.enabled || !globalLock.unlocked || globalLock.autoLockMinutes <= 0) return;
+
+    let timer = window.setTimeout(handleLockGlobalNow, globalLock.autoLockMinutes * 60_000);
+    const reset = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(handleLockGlobalNow, globalLock.autoLockMinutes * 60_000);
+    };
+
+    window.addEventListener('pointerdown', reset);
+    window.addEventListener('keydown', reset);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', reset);
+      window.removeEventListener('keydown', reset);
+    };
+  }, [globalLock.enabled, globalLock.unlocked, globalLock.autoLockMinutes, handleLockGlobalNow]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (globalLock.enabled && !globalLock.unlocked) return;
+      if (e.key === 'Escape') {
+        setPlayerExpanded(false);
+        setQueueOpen(false);
+        setLockModalOpen(false);
+        setFeedbackOpen(false);
+        return;
+      }
+      if (uploadOpen || lockModalOpen || feedbackOpen) return;
+
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        return;
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (currentTrack) playTrack(currentTrack);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (e.shiftKey) handleNext(false);
+        else if (audioRef.current) audioRef.current.currentTime = Math.min(duration, audioRef.current.currentTime + 5);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (e.shiftKey) handlePrev();
+        else if (audioRef.current) audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - 5);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setVolume((v) => Math.min(1, Number((v + 0.08).toFixed(2))));
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setVolume((v) => Math.max(0, Number((v - 0.08).toFixed(2))));
+      } else if (e.key.toLowerCase() === 'm') {
+        setMuted((m) => !m);
+      } else if (e.key.toLowerCase() === 'l') {
+        if (currentTrack) handleToggleFavorite(currentTrack);
+      } else if (e.key.toLowerCase() === 'q') {
+        setQueueOpen((o) => !o);
+      } else if (e.key.toLowerCase() === 'f') {
+        if (currentTrack) setPlayerExpanded((o) => !o);
+      } else if (e.key === '/') {
+        e.preventDefault();
+        setActiveTab('discover');
+        window.setTimeout(() => searchInputRef.current?.focus(), 60);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentTrack, duration, feedbackOpen, globalLock.enabled, globalLock.unlocked, handleNext, handlePrev, handleToggleFavorite, lockModalOpen, playTrack, uploadOpen]);
+
+  const favoriteTracks = useMemo(() => tracks.filter((t) => t.isFavorited), [tracks]);
+
+  const discoverCategories = useMemo(() => {
+    const seen = new Set(CURATED_CATEGORIES.map((c) => c.toLowerCase()));
+    const merged = [...CURATED_CATEGORIES];
+    for (const g of genres) {
+      const clean = g.trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        merged.push(clean);
+      }
+    }
+    return merged;
+  }, [genres]);
+
+  const discoverTracks = useMemo(() => {
+    const base = trending.length > 0 ? trending : tracks;
+    const g = selectedGenre.trim().toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
+
+    const filtered = base.filter((t) => {
+      if (g && g !== 'all') {
+        const matchesCat =
+          t.genre.toLowerCase() === g ||
+          t.mood.toLowerCase() === g ||
+          t.tags.some((tag) => tag.toLowerCase() === g || tag.toLowerCase().includes(g));
+        if (!matchesCat) return false;
+      }
+      if (!q) return true;
+      const haystack = `${t.title} ${t.artist} ${t.album} ${t.genre} ${t.mood} ${t.tags.join(' ')}`.toLowerCase();
+      return haystack.includes(q);
+    });
+
+    if (!q) return filtered;
+
+    // Multi-signal relevance ranking so exact/prefix title & artist matches surface first
+    return [...filtered].sort((a, b) => {
+      const rank = (t: TrackDTO) => {
+        const title = t.title.toLowerCase();
+        const artist = t.artist.toLowerCase();
+        const genre = t.genre.toLowerCase();
+        const mood = t.mood.toLowerCase();
+        let pts = (t.score ?? 0) * 10;
+        if (title === q) pts += 120;
+        else if (title.startsWith(q)) pts += 80;
+        else if (title.includes(q)) pts += 50;
+        if (artist.startsWith(q)) pts += 45;
+        else if (artist.includes(q)) pts += 30;
+        if (genre === q || mood === q) pts += 25;
+        if (t.tags.some((tag) => tag.toLowerCase().includes(q))) pts += 15;
+        return pts;
+      };
+      return rank(b) - rank(a);
+    });
+  }, [trending, tracks, selectedGenre, searchQuery]);
+
+  // Preload next candidate (manual -> smart -> list fallback) for zero-gap transitions
+  useEffect(() => {
+    const idx = currentTrack ? discoverTracks.findIndex((t) => t.id === currentTrack.id) : -1;
+    const listFallback = idx >= 0 && discoverTracks.length > 1 ? discoverTracks[(idx + 1) % discoverTracks.length] : null;
+    const candidate = nextCandidate ?? listFallback;
+    if (!preloadRef.current || !candidate) return;
+    if (preloadRef.current.dataset.trackId !== candidate.id) {
+      preloadRef.current.dataset.trackId = candidate.id;
+      preloadRef.current.src = candidate.audioUrl;
+      preloadRef.current.load();
+    }
+  }, [nextCandidate, currentTrack, discoverTracks]);
+
+  const handleQueueNext = useCallback(
+    (track: TrackDTO) => {
+      setManualQueue((prev) => [track, ...prev]);
+      addToast('Queued', track.title, 'info');
+    },
+    [addToast]
+  );
+
+  const handleCreatePlaylist = async () => {
+    const clean = newPlaylistName.trim();
+    if (!clean) return;
+    try {
+      const res = await api.createPlaylist(clean);
+      setPlaylists((prev) => [res.playlist, ...prev]);
+      setNewPlaylistName('');
+      notifyOtherTabs();
+      addToast('Playlist created', clean, 'success');
+    } catch (err) {
+      addToast('Failed', (err as Error).message, 'error');
+    }
+  };
+
+  const handleAddToPlaylist = useCallback(
+    async (playlistId: string, trackId: string) => {
+      try {
+        await api.addTrackToPlaylist(playlistId, trackId);
+        setPlaylists((prev) =>
+          prev.map((p) =>
+            p.id === playlistId && !p.trackIds.includes(trackId)
+              ? { ...p, trackIds: [...p.trackIds, trackId] }
+              : p
+          )
+        );
+        notifyOtherTabs();
+        addToast('Added to playlist', undefined, 'success');
+      } catch (err) {
+        addToast('Failed', (err as Error).message, 'error');
+      }
+    },
+    [addToast, notifyOtherTabs]
+  );
+
+  return (
+    <>
+      <div className="dune-backdrop" />
+
+      <audio
+        ref={audioRef}
+        preload="auto"
+        onWaiting={() => setIsBuffering(true)}
+        onCanPlay={() => setIsBuffering(false)}
+        onPlaying={() => {
+          setIsBuffering(false);
+          setIsPlaying(true);
+        }}
+        onPause={() => setIsPlaying(false)}
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) {
+            setDuration(d);
+            if (currentTrack && currentTrack.durationSec <= 0) {
+              const patchDur = (list: TrackDTO[]) =>
+                list.map((t) => (t.id === currentTrack.id ? { ...t, durationSec: d } : t));
+              setTracks(patchDur);
+              setTrending(patchDur);
+              setCurrentTrack((prev) => (prev && prev.id === currentTrack.id ? { ...prev, durationSec: d } : prev));
+            }
+          }
+        }}
+        onTimeUpdate={(e) => {
+          const cur = e.currentTarget.currentTime;
+          const dur = e.currentTarget.duration || duration;
+          setCurrentTime(cur);
+          if (currentTrack && dur > 3 && cur / dur >= 0.6 && !progressReportedRef.current.has(currentTrack.id)) {
+            progressReportedRef.current.add(currentTrack.id);
+            api
+              .recordPlayEvent({
+                trackId: currentTrack.id,
+                eventType: 'progress',
+                listenedSec: cur,
+                durationSec: dur,
+              })
+              .catch(() => undefined);
+          }
+        }}
+        onEnded={() => {
+          if (currentTrack) {
+            api
+              .recordPlayEvent({
+                trackId: currentTrack.id,
+                eventType: 'complete',
+                listenedSec: duration,
+                durationSec: duration,
+              })
+              .then(notifyOtherTabs)
+              .catch(() => undefined);
+          }
+          handleNext(true);
+        }}
+        onError={() => {
+          setIsBuffering(false);
+          setIsPlaying(false);
+          setAudioError('Stream error');
+        }}
+      />
+      <audio ref={preloadRef} preload="auto" style={{ display: 'none' }} />
+
+      <div className="app-shell">
+        <aside className="sidebar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '4px 6px' }}>
+            <DuneLogo size={36} />
+            <div className="sidebar-label">
+              <div
+                className="font-display"
+                style={{ fontWeight: 800, fontSize: '1.16rem', lineHeight: 1.05, letterSpacing: '-0.035em' }}
+              >
+                {appSettings.appName}
+              </div>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: '0.67rem',
+                  color: 'var(--text-muted)',
+                  letterSpacing: '0.06em',
+                  marginTop: 2,
+                }}
+              >
+                <span className="live-dot" />
+                <span>LIVE</span>
+              </div>
+            </div>
+          </div>
+
+          <nav style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {(
+              [
+                { id: 'discover', label: 'Discover', icon: Compass },
+                { id: 'favorites', label: 'Favorites', icon: Heart, badge: favoriteTracks.length },
+                { id: 'playlists', label: 'Playlists', icon: ListMusic, badge: playlists.length },
+                { id: 'dashboard', label: 'Studio', icon: Shield, locked: dashboardLock.enabled && !dashboardLock.unlocked },
+              ] as Array<{ id: ViewTab; label: string; icon: typeof Compass; badge?: number; locked?: boolean }>
+            ).map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
+                  onClick={() => setActiveTab(item.id)}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                    <Icon size={18} />
+                    <span className="sidebar-label">{item.label}</span>
+                  </span>
+                  {item.locked ? (
+                    <Lock size={13} className="sidebar-label" style={{ color: 'var(--accent-primary)' }} />
+                  ) : item.badge !== undefined && item.badge > 0 ? (
+                    <span className="sidebar-label tabular" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                      {item.badge}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              if (!appSettings.uploadsEnabled && dashboardLock.enabled && !dashboardLock.unlocked) {
+                addToast('Uploads paused', 'Admin paused public uploads.', 'info');
+                return;
+              }
+              setUploadOpen(true);
+            }}
+            style={{ width: '100%' }}
+          >
+            <Upload size={15} />
+            <span className="sidebar-label">Upload</span>
+          </button>
+        </aside>
+
+        <main className="main-area">
+          <header className="top-header">
+            <button
+              type="button"
+              className="header-brand-mobile"
+              onClick={() => setActiveTab('discover')}
+              aria-label={appSettings.appName}
+              style={{ border: 'none', cursor: 'pointer' }}
+            >
+              <DuneLogo size={34} />
+            </button>
+
+            <div className="search-pill">
+              <Search
+                size={15}
+                style={{
+                  position: 'absolute',
+                  left: 13,
+                  color: 'var(--text-muted)',
+                  pointerEvents: 'none',
+                }}
+              />
+              <input
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (activeTab !== 'discover' && e.target.value.trim()) setActiveTab('discover');
+                }}
+                placeholder="Search..."
+                className="search-pill-input"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  style={{ position: 'absolute', right: 6, width: 26, height: 26 }}
+                >
+                  <X size={14} />
+                </button>
+              ) : (
+                <kbd className="search-kbd hide-on-mobile">/</kbd>
+              )}
+            </div>
+
+            <div className="header-actions-pill">
+              <button
+                type="button"
+                className="header-action-btn is-primary"
+                onClick={() => {
+                  if (!appSettings.uploadsEnabled && dashboardLock.enabled && !dashboardLock.unlocked) {
+                    addToast('Uploads paused', 'Admin paused public uploads.', 'info');
+                    return;
+                  }
+                  setUploadOpen(true);
+                }}
+                aria-label="Upload audio"
+              >
+                <Upload size={15} />
+                <span className="hide-on-mobile">Upload</span>
+              </button>
+
+              <button
+                type="button"
+                className="header-action-btn"
+                onClick={() => {
+                  if (dashboardLock.enabled && !dashboardLock.unlocked) {
+                    handleLockGlobalNow();
+                  } else {
+                    setLockModalOpen(true);
+                  }
+                }}
+                title={dashboardLock.enabled && !dashboardLock.unlocked ? 'Lock App Now' : 'Global Lock Settings'}
+                aria-label="Global Lock"
+                style={{ color: globalLock.enabled ? 'var(--accent-primary)' : undefined }}
+              >
+                <Lock size={15} />
+                <span className="hide-on-mobile">
+                  {dashboardLock.enabled && !dashboardLock.unlocked
+                    ? 'Lock App'
+                    : globalLock.enabled
+                      ? 'Locked'
+                      : 'Lock'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="header-action-btn"
+                onClick={() => setFeedbackOpen(true)}
+                title="Share Feedback"
+                aria-label="Share Feedback"
+              >
+                <MessageSquare size={15} />
+                <span className="hide-on-mobile">Feedback</span>
+              </button>
+
+              <button
+                type="button"
+                className="header-action-btn"
+                style={{ width: 34, padding: 0 }}
+                onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+                aria-label="Toggle theme"
+              >
+                {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+              </button>
+            </div>
+          </header>
+
+          {!online && (
+            <div
+              style={{
+                background: 'var(--danger)',
+                color: '#fff',
+                padding: '7px 18px',
+                fontSize: '0.82rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <WifiOff size={15} /> Offline
+            </div>
+          )}
+
+          <div className="content-container">
+            {loading ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <div key={n} className="skeleton-pulse" style={{ height: 58 }} />
+                ))}
+              </div>
+            ) : activeTab === 'discover' ? (
+              <div className="animate-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <GenreSlider
+                  categories={discoverCategories}
+                  selected={selectedGenre}
+                  onSelect={setSelectedGenre}
+                />
+
+                <section>
+                  <div className="trending-header" style={{ marginBottom: 14 }}>
+                    <h1 className="trending-title-gradient">
+                      {searchQuery.trim()
+                        ? selectedGenre !== 'All'
+                          ? `${selectedGenre}`
+                          : 'Search Results'
+                        : selectedGenre === 'All'
+                          ? 'Trending'
+                          : selectedGenre}
+                    </h1>
+                    {discoverTracks[0] ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ padding: '8px 16px', fontSize: '0.82rem' }}
+                        onClick={() => playTrack(discoverTracks[0])}
+                      >
+                        <Play size={14} /> Play Top
+                      </button>
+                    ) : selectedGenre !== 'All' || searchQuery.trim() ? (
+                      <button
+                        type="button"
+                        className="btn btn-glass"
+                        style={{ padding: '7px 14px', fontSize: '0.8rem' }}
+                        onClick={() => {
+                          setSelectedGenre('All');
+                          setSearchQuery('');
+                        }}
+                      >
+                        Show All
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {discoverTracks.length === 0 ? (
+                    <div className="glass-panel" style={{ borderRadius: 20, padding: 32, textAlign: 'center' }}>
+                      <div style={{ fontWeight: 600, marginBottom: 10 }}>
+                        {searchQuery.trim()
+                          ? 'No matching tracks'
+                          : `No ${selectedGenre} tracks yet`}
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-glass"
+                          onClick={() => {
+                            setSelectedGenre('All');
+                            setSearchQuery('');
+                          }}
+                        >
+                          All Categories
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            if (!appSettings.uploadsEnabled && dashboardLock.enabled && !dashboardLock.unlocked) {
+                              addToast('Uploads paused', 'Admin paused public uploads.', 'info');
+                              return;
+                            }
+                            setUploadOpen(true);
+                          }}
+                        >
+                          <Upload size={14} /> Upload {selectedGenre !== 'All' ? selectedGenre : 'Track'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <TrackList
+                      tracks={discoverTracks}
+                      currentTrackId={currentTrack?.id ?? null}
+                      isPlaying={isPlaying}
+                      analyser={analyser}
+                      playlists={playlists}
+                      onPlay={(t) => playTrack(t)}
+                      onToggleFavorite={handleToggleFavorite}
+                      onQueueNext={handleQueueNext}
+                      onAddToPlaylist={handleAddToPlaylist}
+                    />
+                  )}
+                </section>
+              </div>
+            ) : activeTab === 'favorites' ? (
+              <div className="animate-enter" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                  <h1 className="font-display" style={{ margin: 0, fontSize: '1.45rem' }}>
+                    Favorites
+                  </h1>
+                  {favoriteTracks.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ padding: '7px 14px', fontSize: '0.8rem' }}
+                      onClick={() => {
+                        const [first, ...rest] = favoriteTracks;
+                        setManualQueue(rest);
+                        playTrack(first);
+                      }}
+                    >
+                      <Play size={14} /> Play All
+                    </button>
+                  )}
+                </div>
+
+                {favoriteTracks.length === 0 ? (
+                  <div className="glass-panel" style={{ borderRadius: 20, padding: 34, textAlign: 'center' }}>
+                    <Heart size={26} style={{ color: 'var(--accent-primary)', marginBottom: 8 }} />
+                    <div style={{ fontWeight: 600, marginBottom: 10 }}>No favorites yet</div>
+                    <button className="btn btn-primary" onClick={() => setActiveTab('discover')}>
+                      Browse Tracks
+                    </button>
+                  </div>
+                ) : (
+                  <TrackList
+                    tracks={favoriteTracks}
+                    currentTrackId={currentTrack?.id ?? null}
+                    isPlaying={isPlaying}
+                    analyser={analyser}
+                    playlists={playlists}
+                    onPlay={(tr) => playTrack(tr)}
+                    onToggleFavorite={handleToggleFavorite}
+                    onQueueNext={handleQueueNext}
+                    onAddToPlaylist={handleAddToPlaylist}
+                  />
+                )}
+              </div>
+            ) : activeTab === 'playlists' ? (
+              <div className="animate-enter" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                  <h1 className="font-display" style={{ margin: 0, fontSize: '1.45rem' }}>
+                    Playlists
+                  </h1>
+                  <div style={{ display: 'flex', gap: 8, width: 'min(340px, 100%)' }}>
+                    <input
+                      className="input-dune"
+                      value={newPlaylistName}
+                      onChange={(e) => setNewPlaylistName(e.target.value)}
+                      placeholder="New playlist..."
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleCreatePlaylist();
+                      }}
+                    />
+                    <button type="button" className="btn btn-primary" onClick={handleCreatePlaylist}>
+                      <Plus size={15} /> Add
+                    </button>
+                  </div>
+                </div>
+
+                {playlists.length === 0 ? (
+                  <div className="glass-panel" style={{ borderRadius: 20, padding: 32, textAlign: 'center' }}>
+                    <div style={{ color: 'var(--text-secondary)' }}>No playlists yet</div>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    {playlists.map((pl) => {
+                      const plTracks = pl.trackIds
+                        .map((id) => tracks.find((t) => t.id === id))
+                        .filter((t): t is TrackDTO => Boolean(t));
+                      return (
+                        <div key={pl.id} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                              <h3 className="font-display" style={{ margin: 0, fontSize: '1.15rem' }}>
+                                {pl.name}
+                              </h3>
+                              <span className="tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                                {plTracks.length}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              {plTracks.length > 0 && (
+                                <button
+                                  className="btn btn-primary"
+                                  style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+                                  onClick={() => {
+                                    const [first, ...rest] = plTracks;
+                                    setManualQueue(rest);
+                                    playTrack(first);
+                                  }}
+                                >
+                                  <Play size={13} /> Play
+                                </button>
+                              )}
+                              <button
+                                className="btn-icon"
+                                onClick={async () => {
+                                  await api.deletePlaylist(pl.id);
+                                  setPlaylists((prev) => prev.filter((p) => p.id !== pl.id));
+                                  notifyOtherTabs();
+                                }}
+                                aria-label={`Delete playlist ${pl.name}`}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {plTracks.length > 0 && (
+                            <TrackList
+                              tracks={plTracks}
+                              currentTrackId={currentTrack?.id ?? null}
+                              isPlaying={isPlaying}
+                              analyser={analyser}
+                              onPlay={(tr) => playTrack(tr)}
+                              onToggleFavorite={handleToggleFavorite}
+                              onQueueNext={handleQueueNext}
+                              extraAction={(t) => ({
+                                label: 'Remove',
+                                onClick: async () => {
+                                  await api.removeTrackFromPlaylist(pl.id, t.id);
+                                  setPlaylists((prev) =>
+                                    prev.map((p) =>
+                                      p.id === pl.id
+                                        ? { ...p, trackIds: p.trackIds.filter((id) => id !== t.id) }
+                                        : p
+                                    )
+                                  );
+                                  notifyOtherTabs();
+                                },
+                              })}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <DashboardView
+                dashboardLock={dashboardLock}
+                globalLock={globalLock}
+                appSettings={appSettings}
+                currentTrackId={currentTrack?.id ?? null}
+                isPlaying={isPlaying}
+                realtimeTick={realtimeTick}
+                onLockChange={(scope, next) => {
+                  if (scope === 'dashboard') setDashboardLock(next);
+                  else setGlobalLock(next);
+                  notifyOtherTabs();
+                }}
+                onAppSettingsChange={(next) => {
+                  setAppSettings(next);
+                  document.title = `${next.appName} — Music`;
+                }}
+                onPlayTrack={(tr) => playTrack(tr)}
+                onOpenUpload={() => setUploadOpen(true)}
+                onCatalogMutated={() => {
+                  triggerLiveSync();
+                  notifyOtherTabs();
+                }}
+                onToast={addToast}
+              />
+            )}
+          </div>
+        </main>
+      </div>
+
+      {/* Floating Glass Mobile Bottom Dock */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+        {(() => {
+          const tabs: Array<{ id: ViewTab; label: string; icon: typeof Compass; dot?: boolean }> = [
+            { id: 'discover', label: 'Discover', icon: Compass },
+            { id: 'favorites', label: 'Likes', icon: Heart, dot: favoriteTracks.length > 0 },
+            { id: 'playlists', label: 'Lists', icon: ListMusic },
+            {
+              id: 'dashboard',
+              label: 'Studio',
+              icon: Shield,
+              dot: dashboardLock.enabled && !dashboardLock.unlocked,
+            },
+          ];
+          const activeIdx = Math.max(0, tabs.findIndex((t) => t.id === activeTab));
+          return (
+            <div className="mobile-nav-track" style={{ '--active-idx': activeIdx } as CSSProperties}>
+              <div className="mobile-nav-indicator" aria-hidden="true" />
+              {tabs.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`mobile-nav-btn ${active ? 'active' : ''}`}
+                    onClick={() => setActiveTab(item.id)}
+                  >
+                    <Icon size={18} strokeWidth={active ? 2.3 : 1.9} />
+                    <span>{item.label}</span>
+                    {item.dot && !active && <span className="mobile-nav-dot" aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
+      </nav>
+
+      {/* Persistent Minimal Player + Expandable Live Wave View */}
+      <PlayerBar
+        track={currentTrack}
+        isPlaying={isPlaying}
+        isBuffering={isBuffering}
+        audioError={audioError}
+        analyser={analyser}
+        currentTime={currentTime}
+        duration={duration}
+        volume={volume}
+        muted={muted}
+        shuffle={shuffle}
+        repeat={repeat}
+        expanded={playerExpanded}
+        onTogglePlay={() => currentTrack && playTrack(currentTrack)}
+        onSeek={(time) => {
+          if (audioRef.current) {
+            audioRef.current.currentTime = time;
+            setCurrentTime(time);
+          }
+        }}
+        onPrev={handlePrev}
+        onNext={() => handleNext(false)}
+        onToggleShuffle={() => setShuffle((s) => !s)}
+        onCycleRepeat={() =>
+          setRepeat((r) => (r === 'off' ? 'queue' : r === 'queue' ? 'one' : 'off'))
+        }
+        onVolumeChange={(val) => {
+          setVolume(val);
+          if (val > 0 && muted) setMuted(false);
+        }}
+        onToggleMute={() => setMuted((m) => !m)}
+        onToggleFavorite={handleToggleFavorite}
+        onToggleQueue={() => setQueueOpen((o) => !o)}
+        onToggleExpanded={setPlayerExpanded}
+        onRetryAudio={() => currentTrack && playTrack(currentTrack, false)}
+      />
+
+      <QueueDrawer
+        open={queueOpen}
+        currentTrack={currentTrack}
+        isPlaying={isPlaying}
+        analyser={analyser}
+        queue={manualQueue}
+        smartQueue={smartQueue}
+        loadingSmart={loadingSmart}
+        onClose={() => setQueueOpen(false)}
+        onPlayTrack={(t) => playTrack(t)}
+        onRemoveFromQueue={(idx) => setManualQueue((prev) => prev.filter((_, i) => i !== idx))}
+        onClearQueue={() => setManualQueue([])}
+        onRefreshSmart={() => {
+          if (currentTrack) {
+            refreshSmartQueue(
+              currentTrack.id,
+              playHistory.slice(0, 6).map((t) => t.id)
+            );
+          }
+        }}
+      />
+
+      {uploadOpen && (
+        <UploadModal
+          defaultGenre={selectedGenre !== 'All' ? selectedGenre : undefined}
+          onClose={() => setUploadOpen(false)}
+          onUploaded={(newTrack) => {
+            setTracks((prev) => [newTrack, ...prev.filter((t) => t.id !== newTrack.id)]);
+            setTrending((prev) => [newTrack, ...prev.filter((t) => t.id !== newTrack.id)]);
+            setGenres((prev) => (prev.includes(newTrack.genre) ? prev : [...prev, newTrack.genre]));
+            triggerLiveSync();
+            notifyOtherTabs();
+            playTrack(newTrack, false);
+          }}
+          onToast={addToast}
+        />
+      )}
+
+      {feedbackOpen && (
+        <FeedbackModal
+          context={activeTab === 'discover' && selectedGenre !== 'All' ? `discover:${selectedGenre}` : activeTab}
+          onClose={() => setFeedbackOpen(false)}
+          onSubmitted={() => {
+            triggerLiveSync();
+            notifyOtherTabs();
+          }}
+          onToast={addToast}
+        />
+      )}
+
+      {lockModalOpen && (
+        <GlobalLockSettingsModal
+          lock={globalLock}
+          onClose={() => setLockModalOpen(false)}
+          onUpdated={(next) => {
+            setGlobalLock(next);
+            notifyOtherTabs();
+          }}
+          onLockNow={handleLockGlobalNow}
+          onToast={addToast}
+        />
+      )}
+
+      {!loading && globalLock.enabled && !globalLock.unlocked && (
+        <GlobalLockOverlay
+          lock={globalLock}
+          isPlaying={isPlaying}
+          onUnlocked={(next) => {
+            setGlobalLock(next);
+            addToast('Unlocked', undefined, 'success');
+            triggerLiveSync();
+            notifyOtherTabs();
+          }}
+        />
+      )}
+
+      <ToastContainer toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
+    </>
+  );
+}

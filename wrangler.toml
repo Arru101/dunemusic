@@ -1,0 +1,35 @@
+#:schema node_modules/wrangler/config-schema.json
+name = "dune-music"
+main = "worker/index.ts"
+compatibility_date = "2025-03-10"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist/client"
+not_found_handling = "single-page-application"
+binding = "ASSETS"
+
+# Cloudflare D1 Database (Account: armaankks9017@gmail.com)
+# Local dev uses Miniflare SQLite automatically.
+# Before production deploy:
+#   1. npx wrangler login
+#   2. npx wrangler d1 create dune_music_db
+#   3. Replace database_id below with the generated ID
+#   4. npm run db:migrate:remote
+[[d1_databases]]
+binding = "DB"
+database_name = "dune_music_db"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Cloudflare R2 Object Storage for Audio & Cover Artwork
+# Before production deploy:
+#   npx wrangler r2 bucket create dune-music-media
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "dune-music-media"
+
+[vars]
+APP_NAME = "Dune Music"
+CLOUDFLARE_ACCOUNT_EMAIL = "armaankks9017@gmail.com"
+MAX_UPLOAD_BYTES = "52428800"
