@@ -32,6 +32,8 @@ type CachedAudioMeta = {
 };
 
 const audioMetaCache = new Map<string, CachedAudioMeta>();
+const AUDIO_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const AUDIO_CACHE_MAX = 500;
 
 interface FeedbackRow {
   id: string;
@@ -394,7 +396,13 @@ app.get('/api/bootstrap', async (c) => {
 
   const [tracksRes, favsRes, playlistsRes, playlistTracksRes, recentEventsRes] =
     await Promise.all([
-      c.env.DB.prepare(`SELECT * FROM tracks WHERE status = 'published' ORDER BY created_at DESC`).all<TrackRow>(),
+      c.env.DB.prepare(
+        `SELECT id, title, artist, album, genre, mood, tags_json, duration_sec, bpm,
+                audio_key, audio_mime, audio_size, bitrate_kbps,
+                cover_key, cover_mime, cover_palette, uploader_id, status, is_seed,
+                play_count, complete_count, skip_count, favorite_count, created_at, updated_at
+         FROM tracks WHERE status = 'published' ORDER BY created_at DESC`
+      ).all<TrackRow>(),
       c.env.DB.prepare(`SELECT track_id FROM favorites WHERE user_id = ?`).bind(userId).all<{ track_id: string }>(),
       c.env.DB.prepare(`SELECT * FROM playlists WHERE user_id = ? ORDER BY updated_at DESC`)
         .bind(userId)
@@ -689,14 +697,14 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
   const now = Date.now();
   const cached = audioMetaCache.get(id);
   let track: { audio_key: string; audio_mime: string; audio_size: number } | null = null;
-  if (cached && now - cached.cachedAt < 60_000) {
+  if (cached && now - cached.cachedAt < AUDIO_CACHE_TTL_MS) {
     track = cached;
   } else {
-    track = await c.env.DB.prepare(`SELECT audio_key, audio_mime, audio_size FROM tracks WHERE id = ?`)
+    track = await c.env.DB.prepare(`SELECT audio_key, audio_mime, audio_size FROM tracks WHERE id = ? AND status = 'published'`)
       .bind(id)
       .first<{ audio_key: string; audio_mime: string; audio_size: number }>();
     if (track) {
-      if (audioMetaCache.size > 200) audioMetaCache.clear();
+      if (audioMetaCache.size > AUDIO_CACHE_MAX) audioMetaCache.clear();
       audioMetaCache.set(id, { ...track, cachedAt: now });
     }
   }
@@ -1028,7 +1036,13 @@ app.get('/api/queue/smart', async (c) => {
   const limit = Math.min(20, Math.max(1, Number(c.req.query('limit') ?? 8)));
 
   const [tracksRes, favsRes, userEventsRes, algo] = await Promise.all([
-    c.env.DB.prepare(`SELECT * FROM tracks WHERE status = 'published'`).all<TrackRow>(),
+    c.env.DB.prepare(
+      `SELECT id, title, artist, album, genre, mood, tags_json, duration_sec, bpm,
+              audio_key, audio_mime, audio_size, bitrate_kbps,
+              cover_key, cover_mime, cover_palette, uploader_id, status, is_seed,
+              play_count, complete_count, skip_count, favorite_count, created_at, updated_at
+       FROM tracks WHERE status = 'published'`
+    ).all<TrackRow>(),
     c.env.DB.prepare(`SELECT track_id FROM favorites WHERE user_id = ?`).bind(userId).all<{ track_id: string }>(),
     c.env.DB.prepare(
       `SELECT track_id, user_id, event_type, completion_ratio, created_at FROM play_events
@@ -1289,7 +1303,13 @@ app.get('/api/admin/analytics', async (c) => {
   const userId = c.get('userId');
   const now = Date.now();
   const [tracksRes, favsRes, eventsRes, recentLogRes, algo, sessionsRow, feedbackRes] = await Promise.all([
-    c.env.DB.prepare(`SELECT * FROM tracks ORDER BY created_at DESC`).all<TrackRow>(),
+    c.env.DB.prepare(
+      `SELECT id, title, artist, album, genre, mood, tags_json, duration_sec, bpm,
+              audio_key, audio_mime, audio_size, bitrate_kbps,
+              cover_key, cover_mime, cover_palette, uploader_id, status, is_seed,
+              play_count, complete_count, skip_count, favorite_count, created_at, updated_at
+       FROM tracks ORDER BY created_at DESC`
+    ).all<TrackRow>(),
     c.env.DB.prepare(`SELECT track_id FROM favorites WHERE user_id = ?`).bind(userId).all<{ track_id: string }>(),
     c.env.DB.prepare(
       `SELECT track_id, user_id, event_type, completion_ratio, created_at FROM play_events
@@ -1437,24 +1457,33 @@ app.delete('/api/admin/tracks/:id', async (c) => {
   if (blocked) return blocked;
 
   const id = c.req.param('id');
-  const existing = await c.env.DB.prepare(`SELECT audio_key, cover_key FROM tracks WHERE id = ?`)
+  const existing = await c.env.DB.prepare(
+    `SELECT audio_key, cover_key FROM tracks WHERE id = ?`
+  )
     .bind(id)
     .first<{ audio_key: string; cover_key: string | null }>();
   if (!existing) return c.json({ error: 'Track not found' }, 404);
 
-  await c.env.MEDIA_BUCKET.delete(existing.audio_key);
-  if (existing.cover_key) {
-    await c.env.MEDIA_BUCKET.delete(existing.cover_key);
-  }
+  // Delete from R2 first (non-fatal if already missing)
+  await Promise.all([
+    c.env.MEDIA_BUCKET.delete(existing.audio_key).catch(() => undefined),
+    existing.cover_key
+      ? c.env.MEDIA_BUCKET.delete(existing.cover_key).catch(() => undefined)
+      : Promise.resolve(),
+  ]);
+
+  // Single atomic batch — cascades all related rows in one round-trip
   await c.env.DB.batch([
-    c.env.DB.prepare(`DELETE FROM favorites WHERE track_id = ?`).bind(id),
-    c.env.DB.prepare(`DELETE FROM playlist_tracks WHERE track_id = ?`).bind(id),
     c.env.DB.prepare(`DELETE FROM play_events WHERE track_id = ?`).bind(id),
+    c.env.DB.prepare(`DELETE FROM playlist_tracks WHERE track_id = ?`).bind(id),
+    c.env.DB.prepare(`DELETE FROM favorites WHERE track_id = ?`).bind(id),
     c.env.DB.prepare(`DELETE FROM tracks WHERE id = ?`).bind(id),
   ]);
-  audioMetaCache.delete(id);
-  publishRealtimeEvent('catalog:updated', { trackId: id, deleted: true });
 
+  // Evict from in-memory audio meta cache immediately
+  audioMetaCache.delete(id);
+
+  publishRealtimeEvent('catalog:updated', { trackId: id, deleted: true });
   return c.json({ ok: true, id });
 });
 
