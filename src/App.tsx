@@ -28,6 +28,7 @@ import { FeedbackModal } from './components/FeedbackModal';
 import { QueueDrawer } from './components/QueueDrawer';
 import { PlayerBar } from './components/PlayerBar';
 import { DashboardView } from './components/DashboardView';
+import { R2StorageBanner } from './components/R2StorageBanner';
 
 const BOOT_CACHE_KEY = 'dune_boot_cache_v1';
 
@@ -652,6 +653,11 @@ export function App() {
 
   const favoriteTracks = useMemo(() => tracks.filter((t) => t.isFavorited), [tracks]);
 
+  const totalStorageBytes = useMemo(
+    () => tracks.reduce((sum, t) => sum + (t.audioSize ?? 0), 0),
+    [tracks]
+  );
+
   const discoverCategories = useMemo(() => {
     const seen = new Set(CURATED_CATEGORIES.map((c) => c.toLowerCase()));
     const merged = [...CURATED_CATEGORIES];
@@ -1032,6 +1038,7 @@ export function App() {
           )}
 
           <div className="content-container">
+            <R2StorageBanner totalStorageBytes={totalStorageBytes} />
             {loading ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {[1, 2, 3, 4, 5].map((n) => (
