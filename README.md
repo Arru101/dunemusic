@@ -16,7 +16,7 @@ On first request, the Worker automatically initializes all D1 tables and synthes
 
 ---
 
-## 2. Connecting Your Cloudflare Account (`armaankks9017@gmail.com`)
+## 2. Connecting Your Cloudflare Account 
 
 1. Authenticate Wrangler with your Cloudflare account:
    ```bash
