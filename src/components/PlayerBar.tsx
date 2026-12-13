@@ -1,8 +1,9 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   ChevronDown,
   Heart,
   ListMusic,
+  Loader2,
   Maximize2,
   Pause,
   Play,
@@ -77,9 +78,41 @@ export function PlayerBar({
 
   if (!track) return null;
 
-  const effectiveDuration = duration > 0 ? duration : track.durationSec || 1;
+  const effectiveDuration = duration > 0 ? duration : track.durationSec || 0;
   const displayTime = seekDraft !== null ? seekDraft : currentTime;
-  const pct = Math.min(100, Math.max(0, (displayTime / effectiveDuration) * 100));
+  const pct = effectiveDuration > 0 ? Math.min(100, Math.max(0, (displayTime / effectiveDuration) * 100)) : 0;
+  const seekDisabled = effectiveDuration <= 0;
+
+  // Click-to-seek preview: jump the thumb to the pointer position immediately,
+  // then commit on release — no dead zone between click point and old thumb.
+  const pointerToTime = (e: ReactPointerEvent<HTMLInputElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return currentTime;
+    const fraction = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    return Number((fraction * effectiveDuration).toFixed(2));
+  };
+
+  const seekAria = `${formatDuration(displayTime)} of ${formatDuration(effectiveDuration || 0)}`;
+  const seekStep = 1;
+
+  const handleSeekPointerDown = (e: ReactPointerEvent<HTMLInputElement>) => {
+    if (seekDisabled) return;
+    isDraggingSeekRef.current = true;
+    setSeekDraft(pointerToTime(e));
+  };
+
+  const handleSeekCommit = () => {
+    if (isDraggingSeekRef.current) {
+      isDraggingSeekRef.current = false;
+      if (seekDraft !== null) onSeek(Math.min(seekDraft, effectiveDuration));
+      setSeekDraft(null);
+    }
+  };
+
+  const handleSeekCancel = () => {
+    isDraggingSeekRef.current = false;
+    setSeekDraft(null);
+  };
 
   return (
     <>
@@ -205,9 +238,16 @@ export function PlayerBar({
                   className="btn btn-primary"
                   style={{ width: 40, height: 40, padding: 0 }}
                   onClick={onTogglePlay}
-                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                  disabled={isBuffering}
+                  aria-label={isBuffering ? 'Buffering' : isPlaying ? 'Pause' : 'Play'}
                 >
-                  {isPlaying ? <Pause size={17} /> : <Play size={17} style={{ marginLeft: 2 }} />}
+                  {isBuffering ? (
+                    <Loader2 size={16} className="spin-icon" />
+                  ) : isPlaying ? (
+                    <Pause size={17} />
+                  ) : (
+                    <Play size={17} style={{ marginLeft: 2 }} />
+                  )}
                 </button>
               )}
               <button type="button" className="btn-icon" onClick={onNext} aria-label="Next">
@@ -240,13 +280,11 @@ export function PlayerBar({
                 type="range"
                 className="dune-range"
                 min={0}
-                max={effectiveDuration}
-                step={0.1}
-                value={Math.min(displayTime, effectiveDuration)}
-                onPointerDown={() => {
-                  isDraggingSeekRef.current = true;
-                  setSeekDraft(currentTime);
-                }}
+                max={Math.max(1, effectiveDuration)}
+                step={seekStep}
+                value={Math.min(displayTime, Math.max(1, effectiveDuration))}
+                disabled={seekDisabled}
+                onPointerDown={handleSeekPointerDown}
                 onTouchStart={() => {
                   isDraggingSeekRef.current = true;
                   setSeekDraft(currentTime);
@@ -257,29 +295,15 @@ export function PlayerBar({
                     setSeekDraft(val);
                   } else {
                     setSeekDraft(null);
-                    onSeek(val);
+                    onSeek(Math.min(val, effectiveDuration));
                   }
                 }}
-                onPointerUp={() => {
-                  if (isDraggingSeekRef.current) {
-                    isDraggingSeekRef.current = false;
-                    if (seekDraft !== null) onSeek(seekDraft);
-                    setSeekDraft(null);
-                  }
-                }}
-                onPointerCancel={() => {
-                  isDraggingSeekRef.current = false;
-                  setSeekDraft(null);
-                }}
-                onTouchEnd={() => {
-                  if (isDraggingSeekRef.current) {
-                    isDraggingSeekRef.current = false;
-                    if (seekDraft !== null) onSeek(seekDraft);
-                    setSeekDraft(null);
-                  }
-                }}
+                onPointerUp={handleSeekCommit}
+                onPointerCancel={handleSeekCancel}
+                onTouchEnd={handleSeekCommit}
                 style={{ flex: 1, '--progress': `${pct}%` } as CSSProperties}
                 aria-label="Seek position"
+                aria-valuetext={seekAria}
               />
               <span className="tabular" style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
                 {formatDuration(effectiveDuration)}
@@ -302,7 +326,7 @@ export function PlayerBar({
               className="dune-range hide-on-mobile"
               min={0}
               max={1}
-              step={0.02}
+              step={0.01}
               value={muted ? 0 : volume}
               onChange={(e) => onVolumeChange(Number(e.target.value))}
               style={{
@@ -310,6 +334,7 @@ export function PlayerBar({
                 '--progress': `${(muted ? 0 : volume) * 100}%`,
               } as CSSProperties}
               aria-label="Volume"
+              aria-valuetext={`${Math.round((muted ? 0 : volume) * 100)} percent`}
             />
             <button
               type="button"
@@ -459,13 +484,11 @@ export function PlayerBar({
                 type="range"
                 className="dune-range"
                 min={0}
-                max={effectiveDuration}
-                step={0.1}
-                value={Math.min(displayTime, effectiveDuration)}
-                onPointerDown={() => {
-                  isDraggingSeekRef.current = true;
-                  setSeekDraft(currentTime);
-                }}
+                max={Math.max(1, effectiveDuration)}
+                step={seekStep}
+                value={Math.min(displayTime, Math.max(1, effectiveDuration))}
+                disabled={seekDisabled}
+                onPointerDown={handleSeekPointerDown}
                 onTouchStart={() => {
                   isDraggingSeekRef.current = true;
                   setSeekDraft(currentTime);
@@ -476,29 +499,15 @@ export function PlayerBar({
                     setSeekDraft(val);
                   } else {
                     setSeekDraft(null);
-                    onSeek(val);
+                    onSeek(Math.min(val, effectiveDuration));
                   }
                 }}
-                onPointerUp={() => {
-                  if (isDraggingSeekRef.current) {
-                    isDraggingSeekRef.current = false;
-                    if (seekDraft !== null) onSeek(seekDraft);
-                    setSeekDraft(null);
-                  }
-                }}
-                onPointerCancel={() => {
-                  isDraggingSeekRef.current = false;
-                  setSeekDraft(null);
-                }}
-                onTouchEnd={() => {
-                  if (isDraggingSeekRef.current) {
-                    isDraggingSeekRef.current = false;
-                    if (seekDraft !== null) onSeek(seekDraft);
-                    setSeekDraft(null);
-                  }
-                }}
+                onPointerUp={handleSeekCommit}
+                onPointerCancel={handleSeekCancel}
+                onTouchEnd={handleSeekCommit}
                 style={{ width: '100%', '--progress': `${pct}%` } as CSSProperties}
                 aria-label="Seek position"
+                aria-valuetext={seekAria}
               />
               <div
                 className="tabular"
@@ -533,9 +542,16 @@ export function PlayerBar({
                 className="btn btn-primary"
                 style={{ width: 62, height: 62, padding: 0 }}
                 onClick={onTogglePlay}
-                aria-label={isPlaying ? 'Pause' : 'Play'}
+                disabled={isBuffering}
+                aria-label={isBuffering ? 'Buffering' : isPlaying ? 'Pause' : 'Play'}
               >
-                {isPlaying ? <Pause size={25} /> : <Play size={25} style={{ marginLeft: 3 }} />}
+                {isBuffering ? (
+                  <Loader2 size={22} className="spin-icon" />
+                ) : isPlaying ? (
+                  <Pause size={25} />
+                ) : (
+                  <Play size={25} style={{ marginLeft: 3 }} />
+                )}
               </button>
               <button type="button" className="btn-icon" style={{ width: 44, height: 44 }} onClick={onNext} aria-label="Next track">
                 <SkipForward size={22} />
@@ -567,7 +583,7 @@ export function PlayerBar({
                 className="dune-range"
                 min={0}
                 max={1}
-                step={0.02}
+                step={0.01}
                 value={muted ? 0 : volume}
                 onChange={(e) => onVolumeChange(Number(e.target.value))}
                 style={{
@@ -575,6 +591,7 @@ export function PlayerBar({
                   '--progress': `${(muted ? 0 : volume) * 100}%`,
                 } as CSSProperties}
                 aria-label="Full player volume"
+                aria-valuetext={`${Math.round((muted ? 0 : volume) * 100)} percent`}
               />
             </div>
           </div>

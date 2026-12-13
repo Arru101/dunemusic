@@ -56,9 +56,12 @@ export function LiveWaves({
           if (prefersReduced) {
             level = 0.45 + ((i % 3) * 0.16);
           } else if (hasSignal && data) {
+            // Perceptual band mapping: log-spaced bins span bass→treble instead
+            // of clustering every bar inside the first few bass bins.
+            const norm = bars <= 1 ? 0 : i / (bars - 1);
             const binIndex = Math.min(
               data.length - 1,
-              Math.floor((i / Math.max(1, bars)) * Math.min(data.length, 48))
+              Math.floor(Math.pow(norm, 1.55) * Math.min(data.length, 96) * 0.92)
             );
             const raw = data[binIndex] / 255;
             const organic = 0.14 * Math.sin(phase * 1.4 + i * 0.65);
