@@ -131,6 +131,7 @@ export function App() {
   const [loadingSmart, setLoadingSmart] = useState(false);
   const [playHistory, setPlayHistory] = useState<TrackDTO[]>([]);
   const progressReportedRef = useRef<Set<string>>(new Set());
+  const durationSyncedRef = useRef<Set<string>>(new Set());
 
   const broadcastRef = useRef<BroadcastChannel | null>(null);
   const lastSyncRef = useRef<{ version: number; trackCount: number; lastUpdated: number }>({
@@ -447,7 +448,11 @@ export function App() {
             trackId: track.id,
             eventType: 'play',
             listenedSec: 0,
-            durationSec: track.durationSec,
+            // Live element duration when metadata is already loaded; stored value otherwise
+            durationSec:
+              Number.isFinite(audio.duration) && audio.duration > 0
+                ? audio.duration
+                : track.durationSec || 0,
           })
           .then(notifyOtherTabs)
           .catch(() => undefined);
@@ -805,6 +810,18 @@ export function App() {
               setTracks(patchDur);
               setTrending(patchDur);
               setCurrentTrack((prev) => (prev && prev.id === currentTrack.id ? { ...prev, durationSec: d } : prev));
+              // Persist the measured duration to D1 once per track so catalogs stay accurate
+              if (!durationSyncedRef.current.has(currentTrack.id)) {
+                durationSyncedRef.current.add(currentTrack.id);
+                api
+                  .recordPlayEvent({
+                    trackId: currentTrack.id,
+                    eventType: 'progress',
+                    listenedSec: 0,
+                    durationSec: d,
+                  })
+                  .catch(() => undefined);
+              }
             }
           }
         }}

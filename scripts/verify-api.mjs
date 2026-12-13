@@ -233,6 +233,7 @@ export async function runVerification(base = process.env.BASE_URL || 'http://loc
   assert(uploadRes.status === 201, `Upload failed (${uploadRes.status})`);
   const uploaded = (await uploadRes.json()).track;
   assert(uploaded.title === 'Dune Breeze', 'Uploaded track title mismatch');
+  assert(uploaded.durationSec > 0, 'Uploaded track must carry a measured duration');
 
   const patchRes = await call(BASE, `/api/admin/tracks/${uploaded.id}`, {
     method: 'PATCH',

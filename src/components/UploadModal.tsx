@@ -228,6 +228,8 @@ interface BulkFile {
   file: File;
   title: string;
   artist: string;
+  durationSec: number;
+  extracting: boolean;
   status: FileStatus;
   progress: number;
   error: string;
@@ -243,6 +245,9 @@ function BulkUpload({ defaultGenre, onClose, onUploaded, onBusyChange, onToast }
   const stopRef = useRef(false);
   const activeControllers = useRef<Set<AbortController>>(new Set());
   const dropRef = useRef<HTMLDivElement>(null);
+  // Authoritative duration store — survives state-closure staleness at upload time
+  const durationRef = useRef<Map<string, number>>(new Map());
+  const queueKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     onBusyChange?.(running);
@@ -256,41 +261,65 @@ function BulkUpload({ defaultGenre, onClose, onUploaded, onBusyChange, onToast }
   }, []);
 
   const updateFile = useCallback((id: string, patch: Partial<BulkFile>) => {
+    if (patch.durationSec !== undefined) durationRef.current.set(id, patch.durationSec);
     setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   }, []);
+
+  // Measures real durations with a small parallel pool; rows stay editable while it runs
+  const extractDurations = useCallback(async (entries: BulkFile[]) => {
+    const CONC = 3;
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(CONC, entries.length) }, async () => {
+      for (;;) {
+        const my = cursor++;
+        if (my >= entries.length) return;
+        const entry = entries[my];
+        try {
+          const meta = await extractAudioMetadata(entry.file);
+          updateFile(entry.id, { durationSec: meta.durationSec, extracting: false });
+        } catch {
+          updateFile(entry.id, { extracting: false });
+        }
+      }
+    });
+    await Promise.all(workers);
+  }, [updateFile]);
 
   const addFiles = useCallback((incoming: File[]) => {
     const valid = incoming.filter(isAudioFile);
     const tooBig = incoming.filter((f) => f.size > MAX_BYTES).length;
 
-    setFiles((prev) => {
-      const seen = new Set(prev.map((f) => `${f.file.name}:${f.file.size}`));
-      const next = [...prev];
-      let dupes = 0;
-      for (const file of valid) {
-        const key = `${file.name}:${file.size}`;
-        if (seen.has(key)) { dupes++; continue; }
-        seen.add(key);
-        const meta = parseFileName(file.name);
-        next.push({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-          file,
-          title: meta.title,
-          artist: meta.artist,
-          status: 'queued',
-          progress: 0,
-          error: '',
-        });
-      }
-      if (dupes > 0) onToast('Duplicates skipped', `${dupes} file${dupes > 1 ? 's' : ''} already in the queue`, 'info');
-      return next;
-    });
+    const newEntries: BulkFile[] = [];
+    let dupes = 0;
+    for (const file of valid) {
+      const key = `${file.name}:${file.size}`;
+      if (queueKeysRef.current.has(key)) { dupes++; continue; }
+      queueKeysRef.current.add(key);
+      const meta = parseFileName(file.name);
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      newEntries.push({
+        id,
+        file,
+        title: meta.title,
+        artist: meta.artist,
+        durationSec: 0,
+        extracting: true,
+        status: 'queued',
+        progress: 0,
+        error: '',
+      });
+    }
 
+    if (newEntries.length > 0) {
+      setFiles((prev) => [...prev, ...newEntries]);
+      extractDurations(newEntries);
+    }
+    if (dupes > 0) onToast('Duplicates skipped', `${dupes} file${dupes > 1 ? 's' : ''} already in the queue`, 'info');
     if (tooBig > 0) onToast('File too large', `${tooBig} file${tooBig > 1 ? 's' : ''} over the 50 MB limit`, 'error');
     if (valid.length === 0 && tooBig === 0 && incoming.length > 0) {
       onToast('Unsupported files', 'Use MP3, M4A, AAC, WAV, OGG or WebM audio', 'error');
     }
-  }, [onToast]);
+  }, [extractDurations, onToast]);
 
   const handleFilePick = (e: ChangeEvent<HTMLInputElement>) => {
     addFiles(Array.from(e.target.files ?? []));
@@ -318,7 +347,12 @@ function BulkUpload({ defaultGenre, onClose, onUploaded, onBusyChange, onToast }
   }, [addFiles, running]);
 
   const removeFile = (id: string) => {
-    setFiles((prev) => prev.filter((f) => f.id !== id));
+    durationRef.current.delete(id);
+    setFiles((prev) => {
+      const target = prev.find((f) => f.id === id);
+      if (target) queueKeysRef.current.delete(`${target.file.name}:${target.file.size}`);
+      return prev.filter((f) => f.id !== id);
+    });
   };
 
   const uploadEntry = useCallback(async (entry: BulkFile, controller: AbortController) => {
@@ -329,7 +363,18 @@ function BulkUpload({ defaultGenre, onClose, onUploaded, onBusyChange, onToast }
     fd.append('artist', entry.artist.trim() || 'Independent Nomad');
     fd.append('genre', genre);
     fd.append('mood', mood);
-    fd.append('durationSec', '0'); // backfilled by the server on first playback
+    // Duration: prefer the already-measured value; otherwise measure inline once
+    let dur = durationRef.current.get(entry.id) ?? 0;
+    if (!(dur > 0)) {
+      try {
+        const meta = await extractAudioMetadata(entry.file);
+        dur = meta.durationSec;
+        updateFile(entry.id, { durationSec: dur, extracting: false });
+      } catch {
+        // keep 0; server/client metadata backfill still repairs it on play
+      }
+    }
+    fd.append('durationSec', String(dur));
     fd.append('legalConfirmed', 'true');
     const created = await api.uploadTrackWithProgress(
       fd,
@@ -509,6 +554,11 @@ function BulkUpload({ defaultGenre, onClose, onUploaded, onBusyChange, onToast }
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                     <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {f.file.name} · {formatBytes(f.file.size)}
+                      {f.extracting
+                        ? ' · reading duration…'
+                        : f.durationSec > 0
+                          ? ` · ${formatDuration(f.durationSec)}`
+                          : ''}
                     </span>
                     {f.status === 'error' && f.error && (
                       <span style={{ fontSize: '0.70rem', color: 'var(--danger)', flexShrink: 0 }}>{f.error}</span>
