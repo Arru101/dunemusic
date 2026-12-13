@@ -82,9 +82,15 @@ export function R2StorageBanner({ totalStorageBytes, r2Ops }: Props) {
   const accent = anyCrit ? 'var(--danger)' : '#D48A4E';
   const bg = anyCrit ? 'rgba(200,60,60,0.10)' : 'rgba(212,138,78,0.10)';
 
-  const monthLabel = r2Ops.month
-    ? new Date(`${r2Ops.month}-01`).toLocaleString('default', { month: 'long', year: 'numeric' })
-    : 'this month';
+  const monthLabel =
+    r2Ops.month && r2Ops.month.length >= 7
+      ? (() => {
+          const d = new Date(`${r2Ops.month}-01`);
+          return isNaN(d.getTime())
+            ? r2Ops.month
+            : d.toLocaleString('default', { month: 'long', year: 'numeric' });
+        })()
+      : 'this month';
 
   return (
     <div

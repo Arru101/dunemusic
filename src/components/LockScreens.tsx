@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, KeyRound, Lock, ShieldAlert, ShieldCheck, Timer, Volume2, VolumeX, X } from 'lucide-react';
 import type { LockPublicState } from '../../shared/types';
 import { api } from '../lib/api';
@@ -16,6 +16,25 @@ export function GlobalLockOverlay({ lock, isPlaying, onUnlocked }: GlobalLockOve
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [cooldownLeft, setCooldownLeft] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // Focus trap — keep keyboard focus inside the overlay
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Tab' || !formRef.current) return;
+    const focusable = Array.from(
+      formRef.current.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
+        'input,button,select,textarea,[tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((el) => !el.disabled);
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey) {
+      if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+    } else {
+      if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  };
 
   useEffect(() => {
     const update = () => {
@@ -64,8 +83,13 @@ export function GlobalLockOverlay({ lock, isPlaying, onUnlocked }: GlobalLockOve
       }}
     >
       <form
+        ref={formRef}
         onSubmit={handleSubmit}
+        onKeyDown={handleKeyDown}
         className="glass-strong animate-enter"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Access locked — enter password to continue"
         style={{
           width: '100%',
           maxWidth: 410,

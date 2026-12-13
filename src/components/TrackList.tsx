@@ -194,9 +194,7 @@ export const TrackList = memo(function TrackList({
                   }}
                   title="Add to playlist"
                 >
-                  <option value="" disabled>
-                    +
-                  </option>
+                  <option value="" disabled>Add to playlist…</option>
                   {playlists.map((pl) => (
                     <option key={pl.id} value={pl.id}>
                       {pl.name}

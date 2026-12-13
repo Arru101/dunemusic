@@ -2473,3 +2473,41 @@ input[type='range'].dune-range {
     transition: none;
   }
 }
+
+/* --- Final audit fixes ------------------------------------------- */
+
+/* Fix 1: Sheen ::after must not apply to aside or studio-lock-card */
+.glass-strong::after,
+.glass-panel::after,
+.surface-card::after {
+  display: none;
+}
+
+.glass-strong:not(.mini-player):not(aside):not(.studio-lock-card)::after,
+.glass-panel:not(aside)::after,
+.surface-card::after {
+  display: block;
+}
+
+/* Fix 2: Remove unconditional will-change — promote only on interaction */
+.btn,
+.btn-icon,
+.nav-item,
+.genre-pill {
+  will-change: auto;
+}
+
+.btn:hover,
+.btn-icon:hover,
+.nav-item:hover,
+.genre-pill:hover {
+  will-change: transform;
+}
+
+/* Fix 9: Genre slider arrows always visible on tablet touch (641-1024px) */
+@media (max-width: 1024px) {
+  .genre-slider-arrow {
+    opacity: 0.72;
+    pointer-events: auto;
+  }
+}

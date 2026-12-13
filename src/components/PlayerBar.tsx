@@ -286,6 +286,7 @@ export function PlayerBar({
                 onPointerUp={handleSeekCommit}
                 onPointerCancel={handleSeekCancel}
                 onTouchEnd={handleSeekCommit}
+                onTouchCancel={handleSeekCancel}
                 style={{ flex: 1, '--progress': `${pct}%` } as CSSProperties}
                 aria-label="Seek position"
                 aria-valuetext={seekAria}
@@ -490,6 +491,7 @@ export function PlayerBar({
                 onPointerUp={handleSeekCommit}
                 onPointerCancel={handleSeekCancel}
                 onTouchEnd={handleSeekCommit}
+                onTouchCancel={handleSeekCancel}
                 style={{ width: '100%', '--progress': `${pct}%` } as CSSProperties}
                 aria-label="Seek position"
                 aria-valuetext={seekAria}

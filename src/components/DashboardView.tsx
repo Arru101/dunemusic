@@ -217,11 +217,15 @@ export function DashboardView({
   };
 
   const handleLockNow = async () => {
-    const res = await api.lockScope('dashboard');
-    onLockChange('dashboard', res.lock);
-    setAnalytics(null);
-    algoInitializedRef.current = false;
-    onToast('Studio locked', undefined, 'info');
+    try {
+      const res = await api.lockScope('dashboard');
+      onLockChange('dashboard', res.lock);
+      setAnalytics(null);
+      algoInitializedRef.current = false;
+      onToast('Studio locked', undefined, 'info');
+    } catch (err) {
+      onToast('Lock failed', (err as Error).message, 'error');
+    }
   };
 
   const handleSaveGlobalFromDashboard = async (e: FormEvent) => {
