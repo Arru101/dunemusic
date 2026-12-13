@@ -157,8 +157,8 @@ export function DashboardView({
 
   const loadAnalytics = useCallback(
     async (silent = false) => {
-      if (!silent && !analytics) setLoading(true);
-      else if (!silent) setRefreshing(true);
+      if (!silent) setLoading(true);
+      else setRefreshing(true);
 
       try {
         const [data, settingsRes] = await Promise.all([
@@ -186,14 +186,15 @@ export function DashboardView({
         setRefreshing(false);
       }
     },
-    [analytics, onAppSettingsChange, onToast]
+    [onAppSettingsChange, onToast]
   );
 
   useEffect(() => {
     if (!dashboardLock.enabled || dashboardLock.unlocked) {
-      loadAnalytics(Boolean(analytics));
+      loadAnalytics(false);
     }
-  }, [dashboardLock.enabled, dashboardLock.unlocked, realtimeTick]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dashboardLock.enabled, dashboardLock.unlocked, realtimeTick, loadAnalytics]);
 
   const handleUnlock = async (e: FormEvent) => {
     e.preventDefault();

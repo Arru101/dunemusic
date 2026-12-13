@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppSettings, BootstrapResponse, LockPublicState, PlaylistDTO, R2OpCounters, RepeatMode, TrackDTO } from '../shared/types';
-import { api, getStoredLockToken, setStoredLockToken } from './lib/api';
+import { api } from './lib/api';
 import { ToastContainer, type ToastItem } from './components/ToastContainer';
 import { GlobalLockOverlay, GlobalLockSettingsModal } from './components/LockScreens';
 import { DuneLogo } from './components/DuneLogo';
@@ -215,7 +215,6 @@ export function App() {
         if (data.r2Ops) setR2Ops(data.r2Ops);
 
         if (data.locks.global.enabled && !data.locks.global.unlocked) {
-          setStoredLockToken('global', null);
           try {
             localStorage.removeItem(BOOT_CACHE_KEY);
           } catch {
@@ -237,7 +236,7 @@ export function App() {
           }
         }
         if (data.locks.dashboard.enabled && !data.locks.dashboard.unlocked) {
-          setStoredLockToken('dashboard', null);
+          // dashboard lock state refreshed via bootstrap; cookie auth needs no client token
         }
 
         if (data.tracks.length > 0) {
@@ -271,7 +270,7 @@ export function App() {
     let hydrated = false;
     try {
       const raw = localStorage.getItem(BOOT_CACHE_KEY);
-      if (raw && getStoredLockToken('global')) {
+      if (raw) {
         const cached = JSON.parse(raw) as Partial<BootstrapResponse>;
         if (cached.tracks && cached.tracks.length > 0 && cached.locks?.global?.unlocked !== false) {
           setTracks(cached.tracks);
@@ -722,6 +721,8 @@ export function App() {
     if (!preloadRef.current || !candidate) return;
     if (preloadRef.current.dataset.trackId !== candidate.id) {
       preloadRef.current.dataset.trackId = candidate.id;
+      preloadRef.current.src = '';
+      preloadRef.current.load();
       preloadRef.current.src = candidate.audioUrl;
       preloadRef.current.load();
     }
@@ -1242,9 +1243,14 @@ export function App() {
                               <button
                                 className="btn-icon"
                                 onClick={async () => {
-                                  await api.deletePlaylist(pl.id);
-                                  setPlaylists((prev) => prev.filter((p) => p.id !== pl.id));
-                                  notifyOtherTabs();
+                                  try {
+                                    await api.deletePlaylist(pl.id);
+                                    setPlaylists((prev) => prev.filter((p) => p.id !== pl.id));
+                                    notifyOtherTabs();
+                                    addToast('Playlist deleted', pl.name, 'info');
+                                  } catch (err) {
+                                    addToast('Delete failed', (err as Error).message, 'error');
+                                  }
                                 }}
                                 aria-label={`Delete playlist ${pl.name}`}
                               >

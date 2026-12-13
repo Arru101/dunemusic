@@ -136,6 +136,12 @@ const INIT_STATEMENTS = [
     id TEXT PRIMARY KEY,
     applied_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS r2_op_counters (
+    month TEXT NOT NULL PRIMARY KEY,
+    class_a INTEGER NOT NULL DEFAULT 0,
+    class_b INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+  )`,
 ];
 
 export async function ensureSchemaAndSeed(env: Env): Promise<void> {
@@ -205,17 +211,34 @@ export async function ensureSchemaAndSeed(env: Env): Promise<void> {
   // One-time idempotent migration for existing D1 DBs to enforce lock passcodes from env secrets
   const mig = await env.DB.prepare(`SELECT id FROM schema_migrations WHERE id = 'v3_locks_env_secrets'`).first();
   if (!mig) {
-    const [gHash, dHash] = await Promise.all([hashPasscode(globalPasscode), hashPasscode(dashPasscode)]);
-    await env.DB.batch([
-      env.DB.prepare(
-        `UPDATE lock_states SET enabled = 1, passcode_hash = ?, salt = ?, is_default_passcode = 0, failed_attempts = 0, locked_until = 0, updated_at = ? WHERE scope = 'global'`
-      ).bind(gHash.hash, gHash.salt, now),
-      env.DB.prepare(
-        `UPDATE lock_states SET enabled = 1, passcode_hash = ?, salt = ?, is_default_passcode = 0, failed_attempts = 0, locked_until = 0, updated_at = ? WHERE scope = 'dashboard'`
-      ).bind(dHash.hash, dHash.salt, now),
+    // Only re-hash if the locks were not just freshly created above (avoids 4x PBKDF2 on cold start)
+    const needsGlobal = scopes.has('global');
+    const needsDash = scopes.has('dashboard');
+    const hashes = await Promise.all([
+      needsGlobal ? hashPasscode(globalPasscode) : Promise.resolve(null),
+      needsDash ? hashPasscode(dashPasscode) : Promise.resolve(null),
+    ]);
+    const gHash = hashes[0];
+    const dHash = hashes[1];
+    const batch = [
       env.DB.prepare(`DELETE FROM lock_sessions`),
       env.DB.prepare(`INSERT INTO schema_migrations (id, applied_at) VALUES ('v3_locks_env_secrets', ?)`).bind(now),
-    ]);
+    ];
+    if (gHash) {
+      batch.push(
+        env.DB.prepare(
+          `UPDATE lock_states SET enabled = 1, passcode_hash = ?, salt = ?, is_default_passcode = 0, failed_attempts = 0, locked_until = 0, updated_at = ? WHERE scope = 'global'`
+        ).bind(gHash.hash, gHash.salt, now)
+      );
+    }
+    if (dHash) {
+      batch.push(
+        env.DB.prepare(
+          `UPDATE lock_states SET enabled = 1, passcode_hash = ?, salt = ?, is_default_passcode = 0, failed_attempts = 0, locked_until = 0, updated_at = ? WHERE scope = 'dashboard'`
+        ).bind(dHash.hash, dHash.salt, now)
+      );
+    }
+    await env.DB.batch(batch);
   }
 
   // Ensure starter catalog exists in D1 + R2

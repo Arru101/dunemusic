@@ -77,11 +77,11 @@ export function createSseResponse(signal?: AbortSignal): Response {
         signal.addEventListener('abort', safeClose, { once: true });
       }
 
-      // Tell EventSource to reconnect rapidly after clean 45s recycle
+      // Send connected frame only — never bleed last event from a prior request
       safeEnqueue(
         `retry: 500\nevent: sync\ndata: ${JSON.stringify({
           type: 'connected',
-          version: lastSeenVersion,
+          version: monotonicVersion,
           ts: Date.now(),
         })}\n\n`
       );

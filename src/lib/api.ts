@@ -33,10 +33,6 @@ export function setStoredLockToken(scope: LockScope, token: string | null) {
 
 async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  const globalToken = getStoredLockToken('global');
-  const dashToken = getStoredLockToken('dashboard');
-  if (globalToken) headers.set('X-Global-Lock-Token', globalToken);
-  if (dashToken) headers.set('X-Dashboard-Lock-Token', dashToken);
 
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -131,14 +127,10 @@ export const api = {
     }),
 
   unlockScope: async (scope: LockScope, passcode: string) => {
-    const res = await apiFetch<{ ok: boolean; token: string; lock: LockPublicState }>(
-      `/api/locks/${scope}/unlock`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ passcode }),
-      }
-    );
-    if (res.token) setStoredLockToken(scope, res.token);
+    const res = await apiFetch<{ ok: boolean; lock: LockPublicState }>(`/api/locks/${scope}/unlock`, {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    });
     return res;
   },
 
@@ -146,7 +138,6 @@ export const api = {
     const res = await apiFetch<{ ok: boolean; lock: LockPublicState }>(`/api/locks/${scope}/lock`, {
       method: 'POST',
     });
-    setStoredLockToken(scope, null);
     return res;
   },
 
@@ -154,15 +145,10 @@ export const api = {
     scope: LockScope,
     config: { enabled?: boolean; newPasscode?: string; autoLockMinutes?: number; pauseOnLock?: boolean }
   ) => {
-    const res = await apiFetch<{ ok: boolean; token?: string; lock: LockPublicState }>(
-      `/api/locks/${scope}/config`,
-      {
-        method: 'PUT',
-        body: JSON.stringify(config),
-      }
-    );
-    if (res.token) setStoredLockToken(scope, res.token);
-    if (config.enabled === false) setStoredLockToken(scope, null);
+    const res = await apiFetch<{ ok: boolean; lock: LockPublicState }>(`/api/locks/${scope}/config`, {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    });
     return res;
   },
 
@@ -202,7 +188,6 @@ export const api = {
     const res = await apiFetch<{ ok: boolean; lock: LockPublicState }>('/api/admin/locks/global/lock-all', {
       method: 'POST',
     });
-    setStoredLockToken('global', null);
     return res;
   },
 
@@ -262,9 +247,6 @@ export const api = {
       xhr.open('POST', '/api/tracks/upload');
       xhr.withCredentials = true;
       xhr.timeout = 120_000;
-
-      const globalToken = getStoredLockToken('global');
-      if (globalToken) xhr.setRequestHeader('X-Global-Lock-Token', globalToken);
 
       const onAbortSignal = () => xhr.abort();
       if (signal) {

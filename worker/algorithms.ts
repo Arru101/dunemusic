@@ -133,7 +133,7 @@ function buildUserAffinity(
  * 2. Personalization / Up-Next Scoring ("For You")
  * Adjusts track affinity based on completed listens vs early skips and favorites.
  */
-export function computePersonalizedForYou(
+function computePersonalizedForYou(
   tracks: TrackDTO[],
   userEvents: PlayEventRow[],
   favoriteIds: Set<string>,

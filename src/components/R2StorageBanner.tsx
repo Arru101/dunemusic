@@ -1,25 +1,15 @@
 import { useState } from 'react';
 import { AlertTriangle, X, ExternalLink } from 'lucide-react';
 import type { R2OpCounters } from '../../shared/types';
+import { formatBytes } from '../lib/format';
 
 // R2 free tier monthly limits
-const R2_FREE_STORAGE_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
-const R2_FREE_CLASS_A = 1_000_000;                       // 1M writes/month
-const R2_FREE_CLASS_B = 10_000_000;                      // 10M reads/month
+const R2_FREE_STORAGE_BYTES = 10 * 1024 * 1024 * 1024;
+const R2_FREE_CLASS_A = 1_000_000;
+const R2_FREE_CLASS_B = 10_000_000;
 
-const WARN = 0.70; // 70% — yellow
-const CRIT = 0.90; // 90% — red
-
-interface Props {
-  totalStorageBytes: number;
-  r2Ops: R2OpCounters;
-}
-
-function fmtBytes(b: number): string {
-  if (b >= 1024 * 1024 * 1024) return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-  if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(b / 1024).toFixed(0)} KB`;
-}
+const WARN = 0.70;
+const CRIT = 0.90;
 
 function fmtOps(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -34,6 +24,11 @@ interface Metric {
   formatUsed: (n: number) => string;
   formatFree: (n: number) => string;
   tip: string;
+}
+
+interface Props {
+  totalStorageBytes: number;
+  r2Ops: R2OpCounters;
 }
 
 function MetricRow({ label, used, free, formatUsed, formatFree, tip }: Metric) {
@@ -123,8 +118,8 @@ export function R2StorageBanner({ totalStorageBytes, r2Ops }: Props) {
         label="Storage"
         used={totalStorageBytes}
         free={R2_FREE_STORAGE_BYTES}
-        formatUsed={fmtBytes}
-        formatFree={fmtBytes}
+        formatUsed={formatBytes}
+        formatFree={formatBytes}
         tip="Delete unused tracks to free space. Free tier: 10 GB/month."
       />
       <MetricRow

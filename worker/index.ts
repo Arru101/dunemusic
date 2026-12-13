@@ -45,16 +45,21 @@ const R2_CRIT_RATIO = 0.90;
 let opAccClassA = 0;
 let opAccClassB = 0;
 let opAccLastFlush = 0;
-const OP_FLUSH_INTERVAL_MS = 30_000; // flush every 30s
-const OP_FLUSH_BATCH_SIZE = 50;      // or every 50 ops, whichever comes first
+const OP_FLUSH_INTERVAL_MS = 30_000;
+const OP_FLUSH_BATCH_SIZE = 50;
 
 function r2Month(): string {
   const d = new Date();
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-async function flushR2Ops(env: Env, ctx: ExecutionContext | undefined): Promise<void> {
+interface CtxLike {
+  waitUntil?: (promise: Promise<unknown>) => void;
+}
+
+async function flushR2Ops(env: Env, ctx: CtxLike | undefined): Promise<void> {
   if (opAccClassA === 0 && opAccClassB === 0) return;
+  // Snapshot and reset atomically before the async D1 write
   const a = opAccClassA;
   const b = opAccClassB;
   opAccClassA = 0;
@@ -78,7 +83,7 @@ async function flushR2Ops(env: Env, ctx: ExecutionContext | undefined): Promise<
 
 function incrementR2Ops(
   env: Env,
-  ctx: ExecutionContext | undefined,
+  ctx: CtxLike | undefined,
   classA = 0,
   classB = 0
 ): void {
@@ -96,7 +101,6 @@ async function getR2Ops(env: Env): Promise<{ classA: number; classB: number; mon
   const row = await env.DB.prepare(
     `SELECT class_a, class_b FROM r2_op_counters WHERE month = ?`
   ).bind(month).first<{ class_a: number; class_b: number }>();
-  // Add any pending in-memory ops not yet flushed
   return {
     classA: (row?.class_a ?? 0) + opAccClassA,
     classB: (row?.class_b ?? 0) + opAccClassB,
@@ -640,7 +644,7 @@ app.post('/api/tracks/upload', async (c) => {
   if (globalLock.enabled && !globalLock.unlocked) {
     return c.json({ error: 'Application is locked', code: 'GLOBAL_LOCKED' }, 423);
   }
-  if (!appSettings.uploadsEnabled && (!dashLock.unlocked && dashLock.enabled)) {
+  if (!appSettings.uploadsEnabled && !(dashLock.unlocked && dashLock.enabled)) {
     return c.json({ error: 'Listener uploads are currently paused by admin.', code: 'UPLOADS_PAUSED' }, 403);
   }
 
@@ -1191,11 +1195,16 @@ app.post('/api/locks/:scope/unlock', async (c) => {
     const hitLimit = nextFailed >= row.max_attempts;
     const lockedUntil = hitLimit ? now + row.cooldown_seconds * 1000 : 0;
 
-    await c.env.DB.prepare(
-      `UPDATE lock_states SET failed_attempts = ?, locked_until = ?, updated_at = ? WHERE scope = ?`
-    )
-      .bind(hitLimit ? 0 : nextFailed, lockedUntil, now, scope)
-      .run();
+    // Atomic increment to prevent concurrent requests racing the counter
+    if (hitLimit) {
+      await c.env.DB.prepare(
+        `UPDATE lock_states SET failed_attempts = 0, locked_until = ?, updated_at = ? WHERE scope = ?`
+      ).bind(lockedUntil, now, scope).run();
+    } else {
+      await c.env.DB.prepare(
+        `UPDATE lock_states SET failed_attempts = failed_attempts + 1, updated_at = ? WHERE scope = ? AND failed_attempts < ?`
+      ).bind(now, scope, row.max_attempts - 1).run();
+    }
 
     if (hitLimit) {
       return c.json(
@@ -1242,7 +1251,9 @@ app.post('/api/locks/:scope/unlock', async (c) => {
 
   const lock = await resolveLockPublicState(c, scope);
   publishRealtimeEvent('lock:updated', { scope, unlocked: true });
-  return c.json({ ok: true, token: rawToken, lock: { ...lock, unlocked: true } });
+  return c.json({ ok: true, lock: { ...lock, unlocked: true } }, 200, {
+    'Cache-Control': 'no-store',
+  });
 });
 
 app.post('/api/locks/:scope/lock', async (c) => {
@@ -1268,7 +1279,9 @@ app.post('/api/locks/:scope/lock', async (c) => {
 
   const lock = await resolveLockPublicState(c, scope);
   publishRealtimeEvent('lock:updated', { scope, unlocked: false });
-  return c.json({ ok: true, lock: { ...lock, enabled: true, unlocked: false } });
+  return c.json({ ok: true, lock: { ...lock, enabled: true, unlocked: false } }, 200, {
+    'Cache-Control': 'no-store',
+  });
 });
 
 app.put('/api/locks/:scope/config', async (c) => {
@@ -1364,9 +1377,8 @@ app.put('/api/locks/:scope/config', async (c) => {
   publishRealtimeEvent('lock:updated', { scope });
   return c.json({
     ok: true,
-    token: issuedToken,
-    lock: { ...updatedLock, unlocked: enabled === 0 ? true : Boolean(issuedToken || updatedLock.unlocked) },
-  });
+    lock: { ...updatedLock, unlocked: enabled === 0 ? true : Boolean(updatedLock.unlocked) },
+  }, 200, { 'Cache-Control': 'no-store' });
 });
 
 // Dashboard / Creator Admin Endpoints (Protected by Dashboard Lock)
