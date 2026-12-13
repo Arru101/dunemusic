@@ -117,7 +117,7 @@ export function PlayerBar({
   return (
     <>
       {/* Persistent Minimal Glass Mini-Player with Live Waves */}
-      <div className="mini-player glass-strong">
+      <div className={`mini-player glass-strong${isPlaying ? ' is-playing' : ''}`}>
         {/* Edge-integrated progress accent — blends into the glass border */}
         <div className="mini-progress-edge" aria-hidden="true">
           <div className="mini-progress-fill" style={{ transform: `scaleX(${pct / 100})` }} />
@@ -129,6 +129,7 @@ export function PlayerBar({
           <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
             <div
               onClick={() => onToggleExpanded(true)}
+              className="mini-wave-badge"
               style={{
                 width: 42,
                 height: 42,
@@ -148,6 +149,7 @@ export function PlayerBar({
 
             <div style={{ minWidth: 0, cursor: 'pointer' }} onClick={() => onToggleExpanded(true)}>
               <div
+                className="mini-track-title"
                 style={{
                   fontWeight: 600,
                   fontSize: '0.9rem',
@@ -159,6 +161,7 @@ export function PlayerBar({
                 {track.title}
               </div>
               <div
+                className="mini-track-artist"
                 style={{
                   fontSize: '0.77rem',
                   color: 'var(--text-secondary)',
@@ -179,7 +182,7 @@ export function PlayerBar({
 
             <button
               type="button"
-              className="btn-icon hide-on-mobile"
+              className="btn-icon hide-on-mobile mini-fav-btn"
               style={{ color: track.isFavorited ? 'var(--accent-primary)' : 'var(--text-secondary)' }}
               onClick={() => onToggleFavorite(track)}
               aria-label="Favorite active track"
@@ -203,14 +206,14 @@ export function PlayerBar({
               </button>
               <button
                 type="button"
-                className="btn-icon hide-on-mobile"
+                className="btn-icon hide-on-mobile mini-shuffle"
                 onClick={onToggleShuffle}
                 style={{ color: shuffle ? 'var(--accent-primary)' : 'var(--text-muted)' }}
                 aria-label="Toggle shuffle"
               >
                 <Shuffle size={15} />
               </button>
-              <button type="button" className="btn-icon hide-on-mobile" onClick={onPrev} aria-label="Previous">
+              <button type="button" className="btn-icon hide-on-mobile mini-skip-prev" onClick={onPrev} aria-label="Previous">
                 <SkipBack size={17} />
               </button>
               {audioError ? (
@@ -220,7 +223,7 @@ export function PlayerBar({
               ) : (
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-primary mini-play-btn"
                   style={{ width: 40, height: 40, padding: 0 }}
                   onClick={onTogglePlay}
                   disabled={isBuffering}
@@ -235,12 +238,12 @@ export function PlayerBar({
                   )}
                 </button>
               )}
-              <button type="button" className="btn-icon" onClick={onNext} aria-label="Next">
+              <button type="button" className="btn-icon mini-skip-next" onClick={onNext} aria-label="Next">
                 <SkipForward size={17} />
               </button>
               <button
                 type="button"
-                className="btn-icon hide-on-mobile"
+                className="btn-icon hide-on-mobile mini-repeat"
                 onClick={onCycleRepeat}
                 style={{ color: repeat !== 'off' ? 'var(--accent-primary)' : 'var(--text-muted)' }}
                 aria-label="Cycle repeat"
@@ -250,7 +253,7 @@ export function PlayerBar({
             </div>
 
             <div
-              className="hide-on-mobile"
+              className="hide-on-mobile mini-seek-row"
               style={{
                 display: 'flex',
                 alignItems: 'center',

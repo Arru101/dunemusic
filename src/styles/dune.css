@@ -2511,3 +2511,180 @@ input[type='range'].dune-range {
     pointer-events: auto;
   }
 }
+
+/* --- Mini-player premium motion ---------------------------------- */
+
+/* 1. Idle breathing float — the bar gently rises when music plays */
+@keyframes playerFloat {
+  0%, 100% { transform: translateY(0px);    box-shadow: var(--shadow-float); }
+  50%       { transform: translateY(-2.5px); box-shadow: var(--shadow-float), 0 8px 32px -8px rgba(184, 93, 40, 0.18); }
+}
+
+[data-theme='dark'] @keyframes playerFloat {
+  50% { box-shadow: var(--shadow-float), 0 8px 32px -8px rgba(229, 184, 135, 0.14); }
+}
+
+.mini-player.is-playing {
+  animation: playerFloat 5.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.mini-player.is-playing:hover {
+  animation-play-state: paused;
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-float), 0 10px 36px -8px rgba(184, 93, 40, 0.22);
+}
+
+/* 2. Wave badge — glow halo that breathes with playback */
+.mini-wave-badge {
+  position: relative;
+  transition: transform 220ms var(--ease-dune), box-shadow 300ms var(--ease-dune);
+}
+
+.mini-wave-badge::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 15px;
+  background: radial-gradient(circle, var(--accent-soft) 0%, transparent 72%);
+  opacity: 0;
+  transform: scale(0.85);
+  transition: opacity 400ms ease, transform 400ms var(--ease-dune);
+  pointer-events: none;
+}
+
+.mini-player.is-playing .mini-wave-badge::before {
+  opacity: 1;
+  transform: scale(1);
+  animation: badgePulse 3.2s ease-in-out infinite;
+}
+
+@keyframes badgePulse {
+  0%, 100% { transform: scale(1);    opacity: 0.85; }
+  50%       { transform: scale(1.08); opacity: 1;    }
+}
+
+.mini-wave-badge:hover {
+  transform: scale(1.07);
+}
+
+/* 3. Track title smooth crossfade when track changes */
+.mini-track-title,
+.mini-track-artist {
+  transition: opacity 220ms ease, transform 220ms var(--ease-dune);
+}
+
+.mini-track-changing .mini-track-title,
+.mini-track-changing .mini-track-artist {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+/* 4. Play/pause button — accent glow on active state */
+.mini-play-btn {
+  position: relative;
+  overflow: visible !important;
+  transition: transform 180ms var(--ease-dune), box-shadow 220ms ease !important;
+}
+
+.mini-play-btn::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--accent-soft) 0%, transparent 70%);
+  opacity: 0;
+  transition: opacity 240ms ease;
+  pointer-events: none;
+}
+
+.mini-play-btn:hover::after,
+.mini-play-btn:focus-visible::after {
+  opacity: 1;
+}
+
+.mini-play-btn:active {
+  transform: scale(0.91) !important;
+}
+
+.mini-player.is-playing .mini-play-btn {
+  box-shadow: 0 0 0 0 var(--accent-soft);
+  animation: playBtnPulse 3.0s ease-out infinite;
+}
+
+@keyframes playBtnPulse {
+  0%  { box-shadow: 0 0 0 0   rgba(184, 93, 40, 0.38); }
+  60% { box-shadow: 0 0 0 10px rgba(184, 93, 40, 0);   }
+  100%{ box-shadow: 0 0 0 0   rgba(184, 93, 40, 0);    }
+}
+
+[data-theme='dark'] .mini-player.is-playing .mini-play-btn {
+  animation-name: playBtnPulseDark;
+}
+
+@keyframes playBtnPulseDark {
+  0%  { box-shadow: 0 0 0 0   rgba(229, 184, 135, 0.32); }
+  60% { box-shadow: 0 0 0 10px rgba(229, 184, 135, 0);   }
+  100%{ box-shadow: 0 0 0 0   rgba(229, 184, 135, 0);    }
+}
+
+/* 5. Skip/shuffle buttons — micro-slide on hover */
+.mini-skip-prev:hover  { transform: translateX(-2px); }
+.mini-skip-next:hover  { transform: translateX(2px);  }
+.mini-shuffle:hover    { transform: rotate(-12deg) scale(1.1); }
+.mini-repeat:hover     { transform: rotate(12deg) scale(1.1);  }
+
+.mini-skip-prev,
+.mini-skip-next,
+.mini-shuffle,
+.mini-repeat {
+  transition: transform 180ms var(--ease-dune) !important;
+}
+
+/* 6. Favorite — heart pop */
+.mini-fav-btn {
+  transition: transform 200ms var(--ease-dune), color 180ms ease !important;
+}
+
+.mini-fav-btn:active {
+  transform: scale(1.35) !important;
+}
+
+/* Scrub bar — widen hit area on hover without layout shift */
+.mini-seek-row {
+  transition: transform 200ms var(--ease-dune);
+}
+
+.mini-seek-row:hover {
+  transform: scaleY(1.18);
+  transform-origin: center;
+}
+
+/* 7. Progress edge — sync glow when playing */
+.mini-player.is-playing .mini-progress-fill {
+  box-shadow:
+    0 0 14px rgba(212, 138, 78, 0.55),
+    0 0 4px  rgba(212, 138, 78, 0.35),
+    0 1px 2px rgba(56, 36, 18, 0.18);
+}
+
+[data-theme='dark'] .mini-player.is-playing .mini-progress-fill {
+  box-shadow:
+    0 0 16px rgba(229, 184, 135, 0.42),
+    0 0 5px  rgba(229, 184, 135, 0.28),
+    0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* Motion safety */
+@media (prefers-reduced-motion: reduce) {
+  .mini-player.is-playing          { animation: none; }
+  .mini-wave-badge::before         { animation: none; opacity: 0.6; transform: scale(1); }
+  .mini-player.is-playing .mini-play-btn { animation: none; }
+  .mini-track-title,
+  .mini-track-artist               { transition: none; }
+  .mini-seek-row:hover             { transform: none; }
+  .mini-skip-prev:hover,
+  .mini-skip-next:hover,
+  .mini-shuffle:hover,
+  .mini-repeat:hover               { transform: none; }
+}
