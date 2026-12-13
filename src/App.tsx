@@ -16,7 +16,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import type { AppSettings, BootstrapResponse, LockPublicState, PlaylistDTO, RepeatMode, TrackDTO } from '../shared/types';
+import type { AppSettings, BootstrapResponse, LockPublicState, PlaylistDTO, R2OpCounters, RepeatMode, TrackDTO } from '../shared/types';
 import { api, getStoredLockToken, setStoredLockToken } from './lib/api';
 import { ToastContainer, type ToastItem } from './components/ToastContainer';
 import { GlobalLockOverlay, GlobalLockSettingsModal } from './components/LockScreens';
@@ -93,6 +93,7 @@ export function App() {
     uploadsEnabled: true,
     appName: 'Dune',
   });
+  const [r2Ops, setR2Ops] = useState<R2OpCounters>({ month: '', classA: 0, classB: 0 });
 
   // Search & Discover category filter
   const [searchQuery, setSearchQuery] = useState('');
@@ -211,6 +212,7 @@ export function App() {
           setAppSettings(data.appSettings);
           document.title = `${data.appSettings.appName} — Music`;
         }
+        if (data.r2Ops) setR2Ops(data.r2Ops);
 
         if (data.locks.global.enabled && !data.locks.global.unlocked) {
           setStoredLockToken('global', null);
@@ -1038,7 +1040,7 @@ export function App() {
           )}
 
           <div className="content-container">
-            <R2StorageBanner totalStorageBytes={totalStorageBytes} />
+            <R2StorageBanner totalStorageBytes={totalStorageBytes} r2Ops={r2Ops} />
             {loading ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {[1, 2, 3, 4, 5].map((n) => (

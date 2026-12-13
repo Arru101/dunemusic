@@ -35,6 +35,49 @@ const audioMetaCache = new Map<string, CachedAudioMeta>();
 const AUDIO_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const AUDIO_CACHE_MAX = 500;
 
+// R2 free tier limits (monthly)
+const R2_FREE_CLASS_A = 1_000_000;
+const R2_FREE_CLASS_B = 10_000_000;
+const R2_WARN_RATIO = 0.70;
+const R2_CRIT_RATIO = 0.90;
+
+function r2Month(): string {
+  const d = new Date();
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+async function getR2Ops(env: Env): Promise<{ classA: number; classB: number; month: string }> {
+  const month = r2Month();
+  const row = await env.DB.prepare(
+    `SELECT class_a, class_b FROM r2_op_counters WHERE month = ?`
+  ).bind(month).first<{ class_a: number; class_b: number }>();
+  return { classA: row?.class_a ?? 0, classB: row?.class_b ?? 0, month };
+}
+
+async function incrementR2Ops(
+  env: Env,
+  ctx: ExecutionContext | undefined,
+  classA = 0,
+  classB = 0
+): Promise<void> {
+  if (classA === 0 && classB === 0) return;
+  const month = r2Month();
+  const now = Date.now();
+  const work = env.DB.prepare(
+    `INSERT INTO r2_op_counters (month, class_a, class_b, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(month) DO UPDATE SET
+       class_a = class_a + excluded.class_a,
+       class_b = class_b + excluded.class_b,
+       updated_at = excluded.updated_at`
+  ).bind(month, classA, classB, now).run();
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(work);
+  } else {
+    await work;
+  }
+}
+
 interface FeedbackRow {
   id: string;
   user_id: string;
@@ -373,11 +416,12 @@ app.get('/api/sync/version', async (c) => {
 app.get('/api/bootstrap', async (c) => {
   const userId = c.get('userId');
   const userName = c.get('userName');
-  const [globalLock, dashboardLock, algorithm, appSettings] = await Promise.all([
+  const [globalLock, dashboardLock, algorithm, appSettings, r2Ops] = await Promise.all([
     resolveLockPublicState(c, 'global'),
     resolveLockPublicState(c, 'dashboard'),
     getAlgorithmConfig(c.env),
     getAppSettings(c.env),
+    getR2Ops(c.env),
   ]);
 
   if (globalLock.enabled && !globalLock.unlocked) {
@@ -391,6 +435,7 @@ app.get('/api/bootstrap', async (c) => {
       algorithm,
       appSettings,
       genres: [],
+      r2Ops,
     });
   }
 
@@ -458,6 +503,7 @@ app.get('/api/bootstrap', async (c) => {
     algorithm,
     appSettings,
     genres,
+    r2Ops,
   });
 });
 
@@ -688,6 +734,7 @@ app.post('/api/tracks/upload', async (c) => {
   }
 
   publishRealtimeEvent('track:created', { trackId });
+  incrementR2Ops(c.env, c.executionCtx, 1, 0);
   return c.json({ track: mapTrack(createdRow, new Set()) }, 201);
 });
 
@@ -766,6 +813,7 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
 
       const body = length <= 2 * 1024 * 1024 ? await obj.arrayBuffer() : obj.body;
 
+      incrementR2Ops(c.env, c.executionCtx, 0, 1);
       return new Response(body, {
         status: 206,
         headers: {
@@ -780,6 +828,7 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
   const obj = await c.env.MEDIA_BUCKET.get(track.audio_key);
   if (!obj) return c.json({ error: 'Audio object missing in R2' }, 404);
 
+  incrementR2Ops(c.env, c.executionCtx, 0, 1);
   return new Response(obj.body, {
     status: 200,
     headers: {

@@ -88,6 +88,12 @@ export interface AppSettings {
   appName: string;
 }
 
+export interface R2OpCounters {
+  month: string;
+  classA: number;
+  classB: number;
+}
+
 export interface BootstrapResponse {
   user: {
     id: string;
@@ -104,6 +110,7 @@ export interface BootstrapResponse {
   algorithm: AlgorithmConfig;
   appSettings: AppSettings;
   genres: string[];
+  r2Ops: R2OpCounters;
 }
 
 export interface SmartQueueResponse {
