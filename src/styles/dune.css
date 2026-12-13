@@ -2145,3 +2145,331 @@ input[type='range'].dune-range::-moz-range-thumb {
   }
   .modal-sheet, .modal-backdrop { animation: none; }
 }
+
+/* --- Borderless premium finish — overwrites all previous border tokens --- */
+
+/* Softer tokens: borders become whispers, not lines */
+:root {
+  --border-sand:  rgba(184, 138, 90, 0.18);
+  --border-glass: rgba(255, 255, 255, 0.28);
+  --border-input: rgba(184, 138, 90, 0.22);
+  --bg-surface-elevated: rgba(255, 252, 247, 0.72);
+  --shadow-card:
+    0 1px 2px rgba(68, 45, 25, 0.04),
+    0 6px 20px -8px rgba(68, 45, 25, 0.12),
+    0 18px 44px -16px rgba(68, 45, 25, 0.10);
+  --shadow-float:
+    0 2px 4px rgba(68, 45, 25, 0.04),
+    0 16px 40px -12px rgba(68, 45, 25, 0.18),
+    0 32px 72px -24px rgba(68, 45, 25, 0.14);
+}
+
+[data-theme='dark'] {
+  --border-sand:  rgba(229, 184, 135, 0.14);
+  --border-glass: rgba(229, 184, 135, 0.10);
+  --border-input: rgba(229, 184, 135, 0.18);
+  --bg-surface-elevated: rgba(42, 34, 28, 0.76);
+  --shadow-card:
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 8px 24px -10px rgba(0, 0, 0, 0.52),
+    0 20px 52px -20px rgba(0, 0, 0, 0.42);
+  --shadow-float:
+    0 2px 4px rgba(0, 0, 0, 0.4),
+    0 20px 48px -14px rgba(0, 0, 0, 0.72),
+    0 40px 80px -28px rgba(0, 0, 0, 0.60);
+}
+
+/* Glass primitives — shadow-only depth, border near-invisible */
+.glass-panel {
+  background: rgba(252, 247, 241, 0.56);
+  backdrop-filter: blur(32px) saturate(180%);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  border: 1px solid var(--border-glass);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.60),
+    var(--shadow-card);
+}
+
+[data-theme='dark'] .glass-panel {
+  background: rgba(32, 26, 20, 0.58);
+  border-color: var(--border-glass);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.07),
+    var(--shadow-card);
+}
+
+.glass-strong:not(.mini-player) {
+  background: rgba(253, 249, 244, 0.70);
+  backdrop-filter: blur(36px) saturate(190%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  border: 1px solid var(--border-glass);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.70),
+    var(--shadow-float);
+}
+
+[data-theme='dark'] .glass-strong:not(.mini-player) {
+  background: rgba(28, 22, 18, 0.76);
+  border-color: var(--border-glass);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.10),
+    var(--shadow-float);
+}
+
+.mini-player {
+  position: fixed;
+  background: rgba(253, 249, 244, 0.72);
+  backdrop-filter: blur(36px) saturate(190%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.70),
+    var(--shadow-float);
+}
+
+[data-theme='dark'] .mini-player {
+  background: rgba(28, 22, 18, 0.80);
+  border-color: rgba(229, 184, 135, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.10),
+    var(--shadow-float);
+}
+
+.surface-card {
+  background: rgba(255, 252, 247, 0.58);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.40);
+  box-shadow: var(--shadow-card);
+  transition: transform 260ms var(--ease-dune), box-shadow 260ms var(--ease-dune), border-color 240ms ease;
+}
+
+[data-theme='dark'] .surface-card {
+  background: rgba(38, 30, 24, 0.64);
+  border-color: rgba(229, 184, 135, 0.09);
+  box-shadow: var(--shadow-card);
+}
+
+.surface-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-float);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+[data-theme='dark'] .surface-card:hover {
+  border-color: rgba(229, 184, 135, 0.18);
+}
+
+/* Sidebar — no hard right rule, shadow-only separation */
+.sidebar {
+  border-right: none;
+  box-shadow: 2px 0 32px -8px rgba(68, 45, 25, 0.08);
+}
+
+[data-theme='dark'] .sidebar {
+  box-shadow: 2px 0 32px -8px rgba(0, 0, 0, 0.42);
+}
+
+/* Header — no hard bottom rule, shadow only */
+.top-header {
+  border-bottom: none;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.50),
+    0 6px 28px -16px rgba(56, 36, 18, 0.12);
+}
+
+[data-theme='dark'] .top-header {
+  box-shadow:
+    0 1px 0 rgba(229, 184, 135, 0.08),
+    0 8px 32px -16px rgba(0, 0, 0, 0.55);
+}
+
+/* Inputs — ghost border, shadow focus */
+.input-dune,
+.select-dune {
+  border-color: var(--border-input);
+  box-shadow: inset 0 1px 2px rgba(56, 36, 18, 0.03);
+  transition:
+    border-color 220ms var(--ease-dune),
+    background-color 220ms var(--ease-dune),
+    box-shadow 220ms var(--ease-dune);
+}
+
+.input-dune:focus,
+.select-dune:focus {
+  border-color: var(--accent-primary);
+  box-shadow:
+    0 0 0 3.5px var(--accent-soft),
+    inset 0 1px 2px rgba(56, 36, 18, 0.03);
+}
+
+.search-pill-input {
+  border-color: rgba(255, 255, 255, 0.30);
+  box-shadow: none;
+}
+
+.search-pill-input:focus {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3.5px var(--accent-soft);
+}
+
+/* Header actions pill — no border */
+.header-actions-pill {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+
+/* Search KBD hint — no border */
+.search-kbd {
+  border: none;
+  background: rgba(184, 138, 90, 0.10);
+}
+
+[data-theme='dark'] .search-kbd {
+  background: rgba(229, 184, 135, 0.10);
+}
+
+/* Nav items — no box, no visible border */
+.nav-item {
+  border: none;
+  outline: none;
+}
+
+.nav-item.active {
+  box-shadow: none;
+  background: linear-gradient(90deg, var(--accent-soft) 0%, transparent 80%);
+  border-left: 2.5px solid var(--accent-primary);
+}
+
+/* Genre pills — ghost chip */
+.genre-pill {
+  border-color: rgba(184, 138, 90, 0.16);
+  background: rgba(255, 252, 247, 0.52);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: none;
+}
+
+[data-theme='dark'] .genre-pill {
+  border-color: rgba(229, 184, 135, 0.12);
+  background: rgba(38, 30, 24, 0.52);
+}
+
+.genre-pill:hover {
+  border-color: rgba(184, 138, 90, 0.26);
+  box-shadow: 0 4px 16px -6px rgba(184, 93, 40, 0.18);
+}
+
+.genre-pill.active {
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 250, 243, 0.32), 0 4px 14px -4px rgba(184, 93, 40, 0.42);
+}
+
+/* Buttons */
+.btn-glass {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+[data-theme='dark'] .btn-glass {
+  border-color: rgba(229, 184, 135, 0.14);
+}
+
+/* Modal sheet — no border, shadow-only floating */
+.modal-sheet {
+  border: none;
+  box-shadow: var(--shadow-float), 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+
+[data-theme='dark'] .modal-sheet {
+  box-shadow: var(--shadow-float), 0 0 0 1px rgba(229, 184, 135, 0.10);
+}
+
+/* Toast cards — no border */
+.toast-card {
+  border: none;
+  box-shadow:
+    0 2px 8px rgba(68, 45, 25, 0.06),
+    0 12px 30px -10px rgba(68, 45, 25, 0.16),
+    0 0 0 1px rgba(255, 255, 255, 0.36);
+}
+
+[data-theme='dark'] .toast-card {
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.3),
+    0 14px 36px -12px rgba(0, 0, 0, 0.56),
+    0 0 0 1px rgba(229, 184, 135, 0.10);
+}
+
+/* Lock card */
+.studio-lock-card {
+  border-color: var(--border-glass);
+  box-shadow: var(--shadow-float);
+}
+
+/* Studio cards */
+.studio-card,
+.studio-kpi-card,
+.studio-feedback-card {
+  border-color: rgba(255, 255, 255, 0.36);
+  box-shadow: var(--shadow-card);
+}
+
+[data-theme='dark'] .studio-card,
+[data-theme='dark'] .studio-kpi-card,
+[data-theme='dark'] .studio-feedback-card {
+  border-color: rgba(229, 184, 135, 0.09);
+}
+
+/* Track rows — borderless hover */
+.list-player-row {
+  border-radius: 14px;
+}
+
+.list-player-row:hover {
+  background: rgba(255, 252, 247, 0.72);
+  box-shadow: 0 2px 14px -6px rgba(68, 45, 25, 0.10);
+  transform: translateX(3px);
+}
+
+[data-theme='dark'] .list-player-row:hover {
+  background: rgba(42, 34, 28, 0.60);
+  box-shadow: 0 2px 16px -6px rgba(0, 0, 0, 0.36);
+}
+
+/* Drawer */
+aside.glass-strong {
+  border-left: none;
+  box-shadow: -4px 0 48px -8px rgba(68, 45, 25, 0.16);
+}
+
+[data-theme='dark'] aside.glass-strong {
+  box-shadow: -4px 0 48px -8px rgba(0, 0, 0, 0.56);
+}
+
+/* Range sliders — no border */
+input[type='range'].dune-range {
+  border: none;
+  outline: none;
+}
+
+/* Smooth color theme transition on glass surfaces */
+.glass-panel,
+.glass-strong,
+.surface-card,
+.mini-player,
+.top-header,
+.sidebar {
+  transition:
+    background-color 300ms var(--ease-dune),
+    backdrop-filter 300ms var(--ease-dune),
+    border-color 300ms var(--ease-dune),
+    box-shadow 300ms var(--ease-dune);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-panel, .glass-strong, .surface-card,
+  .mini-player, .top-header, .sidebar {
+    transition: none;
+  }
+}
