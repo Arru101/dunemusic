@@ -1830,7 +1830,7 @@ input[type='range'].dune-range::-moz-range-thumb {
 
 /* --------------- Premium finish layer --------------- */
 
-/* Tokens — softer, more layered depth */
+/* Tokens ï¿½ softer, more layered depth */
 :root {
   --shadow-soft: 0 2px 4px rgba(68, 45, 25, 0.04), 0 12px 28px -12px rgba(68, 45, 25, 0.16);
   --shadow-elevated: 0 1px 2px rgba(56, 36, 18, 0.05), 0 18px 40px -14px rgba(56, 36, 18, 0.24), 0 28px 64px -20px rgba(56, 36, 18, 0.18);
@@ -1846,11 +1846,17 @@ input[type='range'].dune-range::-moz-range-thumb {
   --glass-tint: rgba(36, 29, 24, 0.62);
 }
 
-/* Glass primitives — deeper blur, specular top edge, grounded vignette */
+/* Glass primitives ï¿½ deeper blur, specular top edge, grounded vignette */
+/* Positioning guard: sheened surfaces anchor their ::after locally, but any
+   glass surface that is itself fixed-positioned (mini-player) keeps its anchor. */
 .glass-panel,
-.glass-strong,
-.surface-card {
+.surface-card,
+.glass-strong:not(.mini-player) {
   position: relative;
+}
+
+.mini-player {
+  position: fixed;
 }
 
 .glass-panel::after,
@@ -1923,7 +1929,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   border-color: rgba(229, 184, 135, 0.26);
 }
 
-/* Shell continuity — sidebar & header share one glass language */
+/* Shell continuity ï¿½ sidebar & header share one glass language */
 .sidebar {
   background: linear-gradient(180deg, var(--glass-tint) 0%, var(--glass-bg) 82%, rgba(245, 239, 230, 0) 100%);
   backdrop-filter: blur(26px) saturate(165%);
@@ -1945,7 +1951,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   background: rgba(25, 20, 16, 0.7);
 }
 
-/* Controls — press-state physics + consistent focus rings */
+/* Controls ï¿½ press-state physics + consistent focus rings */
 .btn,
 .btn-icon,
 .nav-item,
@@ -2007,7 +2013,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   box-shadow: var(--ring-accent), inset 0 1px 2px rgba(56, 36, 18, 0.04);
 }
 
-/* Navigation — active rail + gentle slide affordance */
+/* Navigation ï¿½ active rail + gentle slide affordance */
 .nav-item {
   border-radius: 12px;
 }
@@ -2036,7 +2042,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   box-shadow: inset 0 1px 0 rgba(255, 250, 243, 0.38), 0 6px 16px -6px rgba(184, 93, 40, 0.55);
 }
 
-/* Track rows — hover choreography with index?play crossfade */
+/* Track rows ï¿½ hover choreography with index?play crossfade */
 .list-player-row {
   transition: background-color 220ms var(--ease-dune), transform 200ms var(--ease-dune),
     box-shadow 220ms var(--ease-dune), border-color 200ms var(--ease-dune);
@@ -2079,7 +2085,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   transition: opacity 150ms ease;
 }
 
-/* Modal — backdrop fade + sheet spring */
+/* Modal ï¿½ backdrop fade + sheet spring */
 .modal-backdrop {
   animation: backdropIn 240ms ease both;
 }
