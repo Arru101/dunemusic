@@ -41,28 +41,26 @@ const R2_FREE_CLASS_B = 10_000_000;
 const R2_WARN_RATIO = 0.70;
 const R2_CRIT_RATIO = 0.90;
 
+// In-memory op accumulator — batches D1 writes instead of one per stream chunk
+let opAccClassA = 0;
+let opAccClassB = 0;
+let opAccLastFlush = 0;
+const OP_FLUSH_INTERVAL_MS = 30_000; // flush every 30s
+const OP_FLUSH_BATCH_SIZE = 50;      // or every 50 ops, whichever comes first
+
 function r2Month(): string {
   const d = new Date();
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-async function getR2Ops(env: Env): Promise<{ classA: number; classB: number; month: string }> {
+async function flushR2Ops(env: Env, ctx: ExecutionContext | undefined): Promise<void> {
+  if (opAccClassA === 0 && opAccClassB === 0) return;
+  const a = opAccClassA;
+  const b = opAccClassB;
+  opAccClassA = 0;
+  opAccClassB = 0;
+  opAccLastFlush = Date.now();
   const month = r2Month();
-  const row = await env.DB.prepare(
-    `SELECT class_a, class_b FROM r2_op_counters WHERE month = ?`
-  ).bind(month).first<{ class_a: number; class_b: number }>();
-  return { classA: row?.class_a ?? 0, classB: row?.class_b ?? 0, month };
-}
-
-async function incrementR2Ops(
-  env: Env,
-  ctx: ExecutionContext | undefined,
-  classA = 0,
-  classB = 0
-): Promise<void> {
-  if (classA === 0 && classB === 0) return;
-  const month = r2Month();
-  const now = Date.now();
   const work = env.DB.prepare(
     `INSERT INTO r2_op_counters (month, class_a, class_b, updated_at)
      VALUES (?, ?, ?, ?)
@@ -70,12 +68,40 @@ async function incrementR2Ops(
        class_a = class_a + excluded.class_a,
        class_b = class_b + excluded.class_b,
        updated_at = excluded.updated_at`
-  ).bind(month, classA, classB, now).run();
+  ).bind(month, a, b, Date.now()).run();
   if (ctx && typeof ctx.waitUntil === 'function') {
     ctx.waitUntil(work);
   } else {
-    await work;
+    await work.catch(() => undefined);
   }
+}
+
+function incrementR2Ops(
+  env: Env,
+  ctx: ExecutionContext | undefined,
+  classA = 0,
+  classB = 0
+): void {
+  opAccClassA += classA;
+  opAccClassB += classB;
+  const total = opAccClassA + opAccClassB;
+  const elapsed = Date.now() - opAccLastFlush;
+  if (total >= OP_FLUSH_BATCH_SIZE || elapsed >= OP_FLUSH_INTERVAL_MS) {
+    flushR2Ops(env, ctx);
+  }
+}
+
+async function getR2Ops(env: Env): Promise<{ classA: number; classB: number; month: string }> {
+  const month = r2Month();
+  const row = await env.DB.prepare(
+    `SELECT class_a, class_b FROM r2_op_counters WHERE month = ?`
+  ).bind(month).first<{ class_a: number; class_b: number }>();
+  // Add any pending in-memory ops not yet flushed
+  return {
+    classA: (row?.class_a ?? 0) + opAccClassA,
+    classB: (row?.class_b ?? 0) + opAccClassB,
+    month,
+  };
 }
 
 interface FeedbackRow {
@@ -786,7 +812,7 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
   if (rangeHeader && rangeHeader.startsWith('bytes=')) {
     const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
     if (match) {
-      const CHUNK_SIZE = 1024 * 1024; // 1 MB window for low-latency streaming & zero socket aborts
+      const CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB — 4× fewer Class B ops per song, same latency
       let start = match[1] ? parseInt(match[1], 10) : 0;
       let end = match[2] ? parseInt(match[2], 10) : Math.min(totalSize - 1, start + CHUNK_SIZE - 1);
 
@@ -804,6 +830,13 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
       }
 
       end = Math.min(end, totalSize - 1);
+
+      // If the remaining bytes after this chunk are < 512 KB, extend to EOF — saves 1 op per song
+      const remaining = totalSize - end - 1;
+      if (remaining > 0 && remaining < 512 * 1024) {
+        end = totalSize - 1;
+      }
+
       const length = end - start + 1;
 
       const obj = await c.env.MEDIA_BUCKET.get(track.audio_key, {
@@ -811,7 +844,7 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
       });
       if (!obj) return c.json({ error: 'Audio object missing in R2' }, 404);
 
-      const body = length <= 2 * 1024 * 1024 ? await obj.arrayBuffer() : obj.body;
+      const body = length <= 5 * 1024 * 1024 ? await obj.arrayBuffer() : obj.body;
 
       incrementR2Ops(c.env, c.executionCtx, 0, 1);
       return new Response(body, {
