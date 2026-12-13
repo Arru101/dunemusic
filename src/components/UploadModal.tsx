@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { CheckCircle2, FileAudio, Loader2, RefreshCw, Trash2, Upload, X, XCircle, Files } from 'lucide-react';
+import {
+  CheckCircle2,
+  FileAudio,
+  Files,
+  Loader2,
+  RefreshCw,
+  Trash2,
+  Upload,
+  X,
+  XCircle,
+} from 'lucide-react';
 import type { TrackDTO } from '../../shared/types';
 import { api } from '../lib/api';
 import { extractAudioMetadata } from '../lib/audioMeta';
@@ -8,7 +18,9 @@ import { formatBytes, formatDuration } from '../lib/format';
 interface UploadModalProps {
   defaultGenre?: string;
   onClose: () => void;
-  onUploaded: (track: TrackDTO) => void;
+  /** autoPlay is false for bulk uploads so batches never hijack the player */
+  onUploaded: (track: TrackDTO, autoPlay?: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
   onToast: (title: string, message?: string, tone?: 'success' | 'error' | 'info') => void;
 }
 
@@ -20,13 +32,36 @@ const GENRES = [
 const MOODS = ['Warm', 'Romantic', 'Sad', 'Happy', 'Chill', 'Energetic', 'Atmospheric', 'Serene', 'Deep', 'Soulful', 'Dreamy'];
 const MAX_BYTES = 50 * 1024 * 1024;
 const ALLOWED_EXT = ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'webm', 'flac'];
+const UPLOAD_CONCURRENCY = 3;
 
-// ─── Single upload ──────────────────────────────────────────────────────────
+/** Filename -> {title, artist}. "Artist - Song.mp3" and "Artist_-_Song.mp3" both parse. */
+function parseFileName(name: string): { title: string; artist: string } {
+  const base = name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+  if (base.includes(' - ')) {
+    const [left, ...right] = base.split(' - ');
+    if (left.trim() && right.join(' - ').trim()) {
+      return { artist: left.trim(), title: right.join(' - ').trim() };
+    }
+  }
+  return { title: base || 'Untitled Track', artist: '' };
+}
+
+function isAudioFile(file: File): boolean {
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return (
+    file.size > 0 &&
+    file.size <= MAX_BYTES &&
+    (file.type.startsWith('audio/') || file.type === 'video/webm' || ALLOWED_EXT.includes(ext))
+  );
+}
+
+// ─── Single upload ───────────────────────────────────────────────────────────
 
 function SingleUpload({
   defaultGenre,
-  onUploaded,
   onClose,
+  onUploaded,
+  onBusyChange,
   onToast,
 }: UploadModalProps) {
   const genreOptions = defaultGenre && !GENRES.includes(defaultGenre) ? [defaultGenre, ...GENRES] : GENRES;
@@ -46,18 +81,19 @@ function SingleUpload({
   const [error, setError] = useState('');
   const abortRef = useRef<AbortController | null>(null);
 
+  useEffect(() => {
+    onBusyChange?.(uploading);
+  }, [uploading, onBusyChange]);
   useEffect(() => () => { abortRef.current?.abort(); }, []);
 
   const handleAudioPick = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setError('');
-    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-    if (file.size <= 0) { setError('File is empty.'); return; }
-    if (!file.type.startsWith('audio/') && file.type !== 'video/webm' && !ALLOWED_EXT.includes(ext)) {
-      setError('Unsupported format. Use MP3, AAC/M4A, WAV, OGG, or WebM.'); return;
+    if (!isAudioFile(file)) {
+      setError(file.size > MAX_BYTES ? 'Maximum file size is 50 MB.' : 'Unsupported format. Use MP3, AAC/M4A, WAV, OGG, or WebM.');
+      return;
     }
-    if (file.size > MAX_BYTES) { setError('Maximum file size is 50 MB.'); return; }
     setAudioFile(file);
     setExtracting(true);
     try {
@@ -65,7 +101,9 @@ function SingleUpload({
       if (!titleDirty) setTitle(meta.title);
       if (!artistDirty) setArtist(meta.artist);
       setDurationSec(meta.durationSec);
-    } finally { setExtracting(false); }
+    } finally {
+      setExtracting(false);
+    }
   };
 
   const handleCancel = () => {
@@ -90,7 +128,8 @@ function SingleUpload({
       fd.append('legalConfirmed', 'true');
       const created = await api.uploadTrackWithProgress(fd, setProgress, controller.signal);
       onToast('Track published', `${created.title} — ${created.artist}`, 'success');
-      onUploaded(created); onClose();
+      onUploaded(created, true);
+      onClose();
     } catch (err) {
       const msg = (err as Error).message || 'Upload failed';
       if (msg !== 'Upload canceled.') { setError(msg); onToast('Upload failed', msg, 'error'); }
@@ -182,89 +221,91 @@ function SingleUpload({
 
 // ─── Bulk upload ─────────────────────────────────────────────────────────────
 
-type FileStatus = 'pending' | 'extracting' | 'queued' | 'uploading' | 'done' | 'error' | 'skipped';
+type FileStatus = 'queued' | 'uploading' | 'done' | 'error' | 'skipped';
 
 interface BulkFile {
   id: string;
   file: File;
   title: string;
   artist: string;
-  durationSec: number;
   status: FileStatus;
   progress: number;
   error: string;
 }
 
-function BulkUpload({ defaultGenre, onUploaded, onClose, onToast }: UploadModalProps) {
+function BulkUpload({ defaultGenre, onClose, onUploaded, onBusyChange, onToast }: UploadModalProps) {
   const genreOptions = defaultGenre && !GENRES.includes(defaultGenre) ? [defaultGenre, ...GENRES] : GENRES;
   const [files, setFiles] = useState<BulkFile[]>([]);
   const [genre, setGenre] = useState(defaultGenre || 'Ambient');
   const [mood, setMood] = useState('Warm');
   const [legalConfirmed, setLegalConfirmed] = useState(false);
   const [running, setRunning] = useState(false);
-  const [doneCount, setDoneCount] = useState(0);
-  const [errorCount, setErrorCount] = useState(0);
-  const abortRef = useRef<AbortController | null>(null);
   const stopRef = useRef(false);
+  const activeControllers = useRef<Set<AbortController>>(new Set());
   const dropRef = useRef<HTMLDivElement>(null);
 
-  const addFiles = useCallback(async (incoming: File[]) => {
-    const valid = incoming.filter((f) => {
-      const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
-      return f.size > 0 && f.size <= MAX_BYTES &&
-        (f.type.startsWith('audio/') || f.type === 'video/webm' || ALLOWED_EXT.includes(ext));
-    });
-    if (!valid.length) return;
+  useEffect(() => {
+    onBusyChange?.(running);
+  }, [running, onBusyChange]);
 
-    const entries: BulkFile[] = valid.map((f) => ({
-      id: `${f.name}-${f.size}-${Math.random().toString(36).slice(2)}`,
-      file: f,
-      title: '',
-      artist: '',
-      durationSec: 0,
-      status: 'extracting' as FileStatus,
-      progress: 0,
-      error: '',
-    }));
-
-    setFiles((prev) => [...prev, ...entries]);
-
-    // Extract metadata for each file concurrently (capped at 4 at a time)
-    const CONCURRENCY = 4;
-    for (let i = 0; i < entries.length; i += CONCURRENCY) {
-      const batch = entries.slice(i, i + CONCURRENCY);
-      await Promise.all(batch.map(async (entry) => {
-        try {
-          const meta = await extractAudioMetadata(entry.file);
-          setFiles((prev) => prev.map((f) =>
-            f.id === entry.id
-              ? { ...f, title: meta.title, artist: meta.artist, durationSec: meta.durationSec, status: 'queued' }
-              : f
-          ));
-        } catch {
-          setFiles((prev) => prev.map((f) =>
-            f.id === entry.id ? { ...f, title: entry.file.name.replace(/\.[^.]+$/, ''), status: 'queued' } : f
-          ));
-        }
-      }));
-    }
+  // Tear down any in-flight uploads if the modal unmounts mid-batch
+  useEffect(() => () => {
+    stopRef.current = true;
+    activeControllers.current.forEach((c) => c.abort());
+    activeControllers.current.clear();
   }, []);
 
-  const handleFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
-    const picked = Array.from(e.target.files ?? []);
+  const updateFile = useCallback((id: string, patch: Partial<BulkFile>) => {
+    setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+  }, []);
+
+  const addFiles = useCallback((incoming: File[]) => {
+    const valid = incoming.filter(isAudioFile);
+    const tooBig = incoming.filter((f) => f.size > MAX_BYTES).length;
+
+    setFiles((prev) => {
+      const seen = new Set(prev.map((f) => `${f.file.name}:${f.file.size}`));
+      const next = [...prev];
+      let dupes = 0;
+      for (const file of valid) {
+        const key = `${file.name}:${file.size}`;
+        if (seen.has(key)) { dupes++; continue; }
+        seen.add(key);
+        const meta = parseFileName(file.name);
+        next.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          file,
+          title: meta.title,
+          artist: meta.artist,
+          status: 'queued',
+          progress: 0,
+          error: '',
+        });
+      }
+      if (dupes > 0) onToast('Duplicates skipped', `${dupes} file${dupes > 1 ? 's' : ''} already in the queue`, 'info');
+      return next;
+    });
+
+    if (tooBig > 0) onToast('File too large', `${tooBig} file${tooBig > 1 ? 's' : ''} over the 50 MB limit`, 'error');
+    if (valid.length === 0 && tooBig === 0 && incoming.length > 0) {
+      onToast('Unsupported files', 'Use MP3, M4A, AAC, WAV, OGG or WebM audio', 'error');
+    }
+  }, [onToast]);
+
+  const handleFilePick = (e: ChangeEvent<HTMLInputElement>) => {
+    addFiles(Array.from(e.target.files ?? []));
     e.target.value = '';
-    await addFiles(picked);
   };
 
-  // Drag and drop
+  // Drag & drop
   useEffect(() => {
     const el = dropRef.current;
     if (!el) return;
     const prevent = (e: DragEvent) => { e.preventDefault(); e.stopPropagation(); };
-    const onDrop = async (e: DragEvent) => {
+    const onDrop = (e: DragEvent) => {
       e.preventDefault(); e.stopPropagation();
-      const dropped = Array.from(e.dataTransfer?.files ?? []);
-      await addFiles(dropped);
+      if (running) return;
+      addFiles(Array.from(e.dataTransfer?.files ?? []));
     };
     el.addEventListener('dragover', prevent);
     el.addEventListener('dragleave', prevent);
@@ -274,17 +315,32 @@ function BulkUpload({ defaultGenre, onUploaded, onClose, onToast }: UploadModalP
       el.removeEventListener('dragleave', prevent);
       el.removeEventListener('drop', onDrop);
     };
-  }, [addFiles]);
+  }, [addFiles, running]);
 
   const removeFile = (id: string) => {
     setFiles((prev) => prev.filter((f) => f.id !== id));
   };
 
-  const updateFile = (id: string, patch: Partial<BulkFile>) => {
-    setFiles((prev) => prev.map((f) => f.id === id ? { ...f, ...patch } : f));
-  };
+  const uploadEntry = useCallback(async (entry: BulkFile, controller: AbortController) => {
+    updateFile(entry.id, { status: 'uploading', progress: 2, error: '' });
+    const fd = new FormData();
+    fd.append('audio', entry.file);
+    fd.append('title', entry.title.trim() || entry.file.name.replace(/\.[^.]+$/, ''));
+    fd.append('artist', entry.artist.trim() || 'Independent Nomad');
+    fd.append('genre', genre);
+    fd.append('mood', mood);
+    fd.append('durationSec', '0'); // backfilled by the server on first playback
+    fd.append('legalConfirmed', 'true');
+    const created = await api.uploadTrackWithProgress(
+      fd,
+      (pct) => updateFile(entry.id, { progress: pct }),
+      controller.signal
+    );
+    updateFile(entry.id, { status: 'done', progress: 100 });
+    onUploaded(created, false);
+  }, [genre, mood, onUploaded, updateFile]);
 
-  const uploadAll = async () => {
+  const uploadAll = useCallback(async () => {
     if (!legalConfirmed) { onToast('Confirm rights', 'Check the legal box before uploading.', 'error'); return; }
     const queue = files.filter((f) => f.status === 'queued' || f.status === 'error');
     if (!queue.length) return;
@@ -292,84 +348,87 @@ function BulkUpload({ defaultGenre, onUploaded, onClose, onToast }: UploadModalP
     setRunning(true);
     stopRef.current = false;
     let done = 0;
-    let errors = 0;
+    let failed = 0;
+    let canceled = 0;
 
-    for (const entry of queue) {
-      if (stopRef.current) {
-        updateFile(entry.id, { status: 'skipped' });
-        continue;
-      }
-
-      updateFile(entry.id, { status: 'uploading', progress: 2, error: '' });
-      const controller = new AbortController();
-      abortRef.current = controller;
-
-      try {
-        const fd = new FormData();
-        fd.append('audio', entry.file);
-        fd.append('title', entry.title.trim() || entry.file.name.replace(/\.[^.]+$/, ''));
-        fd.append('artist', entry.artist.trim() || 'Independent Nomad');
-        fd.append('genre', genre);
-        fd.append('mood', mood);
-        fd.append('durationSec', String(entry.durationSec));
-        fd.append('legalConfirmed', 'true');
-
-        const created = await api.uploadTrackWithProgress(
-          fd,
-          (pct) => updateFile(entry.id, { progress: pct }),
-          controller.signal
-        );
-        updateFile(entry.id, { status: 'done', progress: 100 });
-        onUploaded(created);
-        done++;
-      } catch (err) {
-        const msg = (err as Error).message || 'Upload failed';
-        if (msg === 'Upload canceled.') {
-          updateFile(entry.id, { status: 'skipped', error: 'Canceled' });
-        } else {
-          updateFile(entry.id, { status: 'error', error: msg, progress: 0 });
-          errors++;
+    // Fixed-size worker pool: 3 parallel uploads keeps batches fast without
+    // saturating the connection or tripping sequential-abort cascades.
+    let cursor = 0;
+    const workerCount = Math.min(UPLOAD_CONCURRENCY, queue.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+      for (;;) {
+        if (stopRef.current) return;
+        const my = cursor++;
+        if (my >= queue.length) return;
+        const entry = queue[my];
+        const controller = new AbortController();
+        activeControllers.current.add(controller);
+        try {
+          await uploadEntry(entry, controller);
+          done++;
+        } catch (err) {
+          const msg = (err as Error).message || 'Upload failed';
+          if (msg === 'Upload canceled.') {
+            updateFile(entry.id, { status: 'skipped', error: 'Canceled' });
+            canceled++;
+          } else {
+            updateFile(entry.id, { status: 'error', error: msg, progress: 0 });
+            failed++;
+          }
+        } finally {
+          activeControllers.current.delete(controller);
         }
       }
-    }
+    });
 
-    setDoneCount((p) => p + done);
-    setErrorCount((p) => p + errors);
+    await Promise.all(workers);
+
     setRunning(false);
-    abortRef.current = null;
 
-    if (done > 0 && errors === 0) {
+    if (canceled > 0) {
+      onToast('Upload stopped', `${done} published before stopping`, 'info');
+    } else if (failed === 0 && done > 0) {
       onToast('All uploaded', `${done} track${done > 1 ? 's' : ''} published`, 'success');
     } else if (done > 0) {
-      onToast(`${done} uploaded`, `${errors} failed — retry them individually`, 'info');
+      onToast(`${done} uploaded`, `${failed} failed — retry failed files`, 'info');
     } else {
-      onToast('Upload failed', `${errors} file${errors > 1 ? 's' : ''} failed`, 'error');
+      onToast('Upload failed', `${failed} file${failed > 1 ? 's' : ''} failed`, 'error');
     }
-  };
+  }, [files, legalConfirmed, onToast, updateFile, uploadEntry]);
 
   const stopAll = () => {
     stopRef.current = true;
-    abortRef.current?.abort();
+    activeControllers.current.forEach((c) => c.abort());
+    activeControllers.current.clear();
+  };
+
+  const retryFailed = () => {
+    setFiles((prev) => prev.map((f) =>
+      f.status === 'error' || f.status === 'skipped'
+        ? { ...f, status: 'queued', error: '', progress: 0 }
+        : f
+    ));
   };
 
   const queuedCount = files.filter((f) => f.status === 'queued').length;
-  const uploadingCount = files.filter((f) => f.status === 'uploading').length;
+  const errorCount = files.filter((f) => f.status === 'error').length;
+  const skippedCount = files.filter((f) => f.status === 'skipped').length;
   const doneFiles = files.filter((f) => f.status === 'done').length;
-  const totalActive = files.filter((f) => f.status !== 'skipped').length;
-  const overallPct = totalActive > 0 ? Math.round((doneFiles / totalActive) * 100) : 0;
+  const activeTotal = files.filter((f) => f.status !== 'skipped').length;
+  const overallPct = activeTotal > 0 ? Math.round((doneFiles / activeTotal) * 100) : 0;
+  const pendingCount = queuedCount + errorCount;
 
   const statusIcon = (f: BulkFile) => {
-    if (f.status === 'done') return <CheckCircle2 size={15} style={{ color: 'var(--success, #4caf50)', flexShrink: 0 }} />;
+    if (f.status === 'done') return <CheckCircle2 size={15} style={{ color: '#4C9A62', flexShrink: 0 }} />;
     if (f.status === 'error') return <XCircle size={15} style={{ color: 'var(--danger)', flexShrink: 0 }} />;
-    if (f.status === 'uploading') return <Loader2 size={15} style={{ color: 'var(--accent-primary)', flexShrink: 0, animation: 'spin 1s linear infinite' }} />;
-    if (f.status === 'extracting') return <Loader2 size={15} style={{ color: 'var(--text-muted)', flexShrink: 0, animation: 'spin 1s linear infinite' }} />;
     if (f.status === 'skipped') return <XCircle size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />;
+    if (f.status === 'uploading') return <Loader2 size={15} className="spin-icon" style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />;
     return <FileAudio size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />;
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Drop zone */}
+      {/* Drop zone / picker */}
       <div
         ref={dropRef}
         style={{
@@ -379,7 +438,6 @@ function BulkUpload({ defaultGenre, onUploaded, onClose, onToast }: UploadModalP
           background: 'var(--accent-soft)',
           textAlign: 'center',
           cursor: running ? 'not-allowed' : 'pointer',
-          transition: 'background 0.15s',
         }}
       >
         <label style={{ cursor: running ? 'not-allowed' : 'pointer', display: 'block' }}>
@@ -391,12 +449,12 @@ function BulkUpload({ defaultGenre, onUploaded, onClose, onToast }: UploadModalP
             disabled={running}
             style={{ display: 'none' }}
           />
-          <Files size={28} style={{ color: 'var(--accent-primary)', marginBottom: 6 }} />
+          <Files size={26} style={{ color: 'var(--accent-primary)', marginBottom: 6 }} />
           <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>
             Drop files here or click to select
           </div>
           <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 3 }}>
-            MP3, M4A, AAC, WAV, OGG, WebM — up to 50 MB each — unlimited files
+            MP3, M4A, AAC, WAV, OGG, WebM — up to 50 MB each — unlimited count
           </div>
         </label>
       </div>
@@ -413,31 +471,23 @@ function BulkUpload({ defaultGenre, onUploaded, onClose, onToast }: UploadModalP
         </div>
       )}
 
-      {/* File list */}
+      {/* Per-file list */}
       {files.length > 0 && (
-        <div style={{
-          maxHeight: 280,
-          overflowY: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 6,
-          paddingRight: 2,
-        }}>
+        <div style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, paddingRight: 2 }}>
           {files.map((f) => (
             <div
               key={f.id}
               style={{
                 borderRadius: 12,
                 background: 'var(--bg-surface-elevated)',
-                border: `1px solid ${f.status === 'error' ? 'var(--danger)' : f.status === 'done' ? 'var(--border-sand)' : 'var(--border-sand)'}`,
+                border: `1px solid ${f.status === 'error' ? 'var(--danger)' : 'var(--border-sand)'}`,
                 padding: '8px 10px',
-                opacity: f.status === 'skipped' ? 0.45 : 1,
+                opacity: f.status === 'skipped' ? 0.5 : 1,
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 {statusIcon(f)}
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  {/* Editable title / artist */}
                   <div style={{ display: 'flex', gap: 6, marginBottom: 3 }}>
                     <input
                       className="input-dune"
@@ -456,17 +506,15 @@ function BulkUpload({ defaultGenre, onUploaded, onClose, onToast }: UploadModalP
                       style={{ flex: 1, padding: '4px 8px', fontSize: '0.82rem', height: 28 }}
                     />
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {f.file.name} · {formatBytes(f.file.size)}
-                      {f.durationSec > 0 ? ` · ${formatDuration(f.durationSec)}` : ''}
                     </span>
-                    {f.status === 'error' && (
-                      <span style={{ fontSize: '0.70rem', color: 'var(--danger)', marginLeft: 6 }}>{f.error}</span>
+                    {f.status === 'error' && f.error && (
+                      <span style={{ fontSize: '0.70rem', color: 'var(--danger)', flexShrink: 0 }}>{f.error}</span>
                     )}
                   </div>
                 </div>
-                {/* Per-file progress bar when uploading */}
                 {f.status === 'uploading' && (
                   <div style={{ width: 48, flexShrink: 0 }}>
                     <div style={{ height: 4, borderRadius: 99, background: 'var(--border-sand)', overflow: 'hidden' }}>
@@ -475,20 +523,18 @@ function BulkUpload({ defaultGenre, onUploaded, onClose, onToast }: UploadModalP
                     <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textAlign: 'center', marginTop: 1 }}>{f.progress}%</div>
                   </div>
                 )}
-                {/* Retry button for errors */}
                 {f.status === 'error' && !running && (
                   <button
                     type="button"
                     className="btn-icon"
-                    title="Retry"
+                    title="Retry this file"
                     onClick={() => updateFile(f.id, { status: 'queued', error: '', progress: 0 })}
                     style={{ width: 26, height: 26, flexShrink: 0 }}
                   >
                     <RefreshCw size={13} />
                   </button>
                 )}
-                {/* Remove button */}
-                {!running && f.status !== 'uploading' && f.status !== 'done' && (
+                {!running && (f.status === 'queued' || f.status === 'error' || f.status === 'skipped') && (
                   <button
                     type="button"
                     className="btn-icon"
@@ -505,11 +551,15 @@ function BulkUpload({ defaultGenre, onUploaded, onClose, onToast }: UploadModalP
         </div>
       )}
 
-      {/* Overall progress bar */}
-      {running && files.length > 1 && (
+      {/* Overall progress */}
+      {(running || doneFiles > 0) && files.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem' }}>
-            <span>Overall — {doneFiles} of {totalActive} uploaded</span>
+            <span>
+              {running ? 'Uploading' : 'Batch complete'} — {doneFiles}/{activeTotal} published
+              {errorCount > 0 ? ` · ${errorCount} failed` : ''}
+              {skippedCount > 0 ? ` · ${skippedCount} stopped` : ''}
+            </span>
             <span className="tabular" style={{ fontWeight: 600 }}>{overallPct}%</span>
           </div>
           <div style={{ height: 6, borderRadius: 999, background: 'var(--bg-surface)', overflow: 'hidden' }}>
@@ -537,29 +587,34 @@ function BulkUpload({ defaultGenre, onUploaded, onClose, onToast }: UploadModalP
       )}
 
       {/* Actions */}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 2 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 2, flexWrap: 'wrap' }}>
         {running ? (
           <button type="button" className="btn btn-glass" onClick={stopAll}>
-            <X size={14} /> Stop
+            <X size={14} /> Stop uploads
           </button>
         ) : (
           <>
-            <button type="button" className="btn btn-glass" onClick={onClose}>Cancel</button>
-            {files.some((f) => f.status === 'queued' || f.status === 'error') && (
+            {!running && (errorCount > 0 || skippedCount > 0) && doneFiles + pendingCount > 0 && (
+              <button type="button" className="btn btn-glass" onClick={retryFailed}>
+                <RefreshCw size={14} /> Retry failed
+              </button>
+            )}
+            <button type="button" className="btn btn-glass" onClick={onClose}>
+              {doneFiles > 0 && pendingCount === 0 ? 'Done' : 'Cancel'}
+            </button>
+            {pendingCount > 0 && (
               <button
                 type="button"
                 className="btn btn-primary"
                 onClick={uploadAll}
-                disabled={!legalConfirmed || files.every((f) => f.status === 'extracting')}
+                disabled={!legalConfirmed || queuedCount === 0}
               >
-                <Upload size={15} />
-                Upload {files.filter((f) => f.status === 'queued' || f.status === 'error').length} track
-                {files.filter((f) => f.status === 'queued' || f.status === 'error').length !== 1 ? 's' : ''}
+                <Upload size={15} /> Upload {pendingCount} track{pendingCount !== 1 ? 's' : ''}
               </button>
             )}
-            {files.length > 0 && files.every((f) => f.status === 'done') && (
+            {doneFiles > 0 && pendingCount === 0 && (
               <button type="button" className="btn btn-primary" onClick={onClose}>
-                <CheckCircle2 size={15} /> Done
+                <CheckCircle2 size={15} /> Finish
               </button>
             )}
           </>
@@ -569,30 +624,27 @@ function BulkUpload({ defaultGenre, onUploaded, onClose, onToast }: UploadModalP
   );
 }
 
-// ─── Shell (tab switcher) ────────────────────────────────────────────────────
+// ─── Shell ───────────────────────────────────────────────────────────────────
 
 export function UploadModal(props: UploadModalProps) {
   const [mode, setMode] = useState<'single' | 'bulk'>('single');
+  const [busy, setBusy] = useState(false);
   const { onClose } = props;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={busy ? undefined : onClose}>
       <div
         className="glass-strong animate-enter modal-sheet"
         style={{ maxWidth: 520 }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <h2 className="font-display" style={{ margin: 0, fontSize: '1.25rem' }}>Upload Audio</h2>
-          </div>
-          <button className="btn-icon" onClick={onClose} aria-label="Close upload modal">
+          <h2 className="font-display" style={{ margin: 0, fontSize: '1.25rem' }}>Upload Audio</h2>
+          <button className="btn-icon" onClick={busy ? undefined : onClose} aria-label="Close upload modal">
             <X size={18} />
           </button>
         </div>
 
-        {/* Mode toggle */}
         <div style={{
           display: 'flex', gap: 4, padding: 3, borderRadius: 12,
           background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-sand)',
@@ -603,20 +655,23 @@ export function UploadModal(props: UploadModalProps) {
               key={m}
               type="button"
               onClick={() => setMode(m)}
+              disabled={busy}
               style={{
                 flex: 1, padding: '7px 0', borderRadius: 9, border: 'none',
-                fontSize: '0.84rem', fontWeight: 600, cursor: 'pointer',
+                fontSize: '0.84rem', fontWeight: 600, cursor: busy ? 'not-allowed' : 'pointer',
                 background: mode === m ? 'var(--accent-primary)' : 'transparent',
                 color: mode === m ? '#FFFAF3' : 'var(--text-secondary)',
                 transition: 'all 0.15s',
               }}
             >
-              {m === 'single' ? '⬆ Single' : '📦 Bulk'}
+              {m === 'single' ? 'Single track' : 'Bulk upload'}
             </button>
           ))}
         </div>
 
-        {mode === 'single' ? <SingleUpload {...props} /> : <BulkUpload {...props} />}
+        {mode === 'single'
+          ? <SingleUpload {...props} onBusyChange={setBusy} />
+          : <BulkUpload {...props} onBusyChange={setBusy} />}
       </div>
     </div>
   );

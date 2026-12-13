@@ -659,6 +659,17 @@ export function App() {
     [tracks]
   );
 
+  // Trailing-debounced catalog sync: bulk uploads refresh the app once per burst, not once per file
+  const uploadSyncTimer = useRef<number | null>(null);
+  const scheduleUploadSync = useCallback(() => {
+    if (uploadSyncTimer.current !== null) window.clearTimeout(uploadSyncTimer.current);
+    uploadSyncTimer.current = window.setTimeout(() => {
+      uploadSyncTimer.current = null;
+      triggerLiveSync();
+      notifyOtherTabs();
+    }, 700);
+  }, [triggerLiveSync, notifyOtherTabs]);
+
   const discoverCategories = useMemo(() => {
     const seen = new Set(CURATED_CATEGORIES.map((c) => c.toLowerCase()));
     const merged = [...CURATED_CATEGORIES];
@@ -1423,13 +1434,12 @@ export function App() {
         <UploadModal
           defaultGenre={selectedGenre !== 'All' ? selectedGenre : undefined}
           onClose={() => setUploadOpen(false)}
-          onUploaded={(newTrack) => {
+          onUploaded={(newTrack, autoPlay) => {
             setTracks((prev) => [newTrack, ...prev.filter((t) => t.id !== newTrack.id)]);
             setTrending((prev) => [newTrack, ...prev.filter((t) => t.id !== newTrack.id)]);
             setGenres((prev) => (prev.includes(newTrack.genre) ? prev : [...prev, newTrack.genre]));
-            triggerLiveSync();
-            notifyOtherTabs();
-            playTrack(newTrack, false);
+            scheduleUploadSync();
+            if (autoPlay !== false) playTrack(newTrack, false);
           }}
           onToast={addToast}
         />
