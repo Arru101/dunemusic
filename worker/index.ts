@@ -103,6 +103,21 @@ function incrementR2Ops(
 const HEAL_BATCH = 5;
 let lastDurationHealAt = 0;
 
+// Monotonic sync marker: bumped on every user-visible mutation whose natural
+// timestamps might not move the max (deletes, hidden toggles, playlist edits),
+// so /api/sync/version always advances and remote clients converge fast.
+async function bumpSync(env: Env, ctx: CtxLike | undefined): Promise<void> {
+  const now = Date.now();
+  const work = env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO app_settings (id, uploads_enabled, app_name, updated_at) VALUES ('sync', 1, 'Dune', ?)`
+    ).bind(now),
+    env.DB.prepare(`UPDATE app_settings SET updated_at = ? WHERE id = 'sync'`).bind(now),
+  ]);
+  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work);
+  else await work.catch(() => undefined);
+}
+
 async function healDurations(env: Env): Promise<void> {
   const now = Date.now();
   if (now - lastDurationHealAt < 5 * 60 * 1000) return;
@@ -455,7 +470,7 @@ app.get('/api/events/stream', (c) => {
 });
 
 app.get('/api/sync/version', async (c) => {
-  const [tracksRow, locksRow, settingsRow, feedbackRow] = await Promise.all([
+  const [tracksRow, locksRow, settingsRow, feedbackRow, playlistsRow, algoRow] = await Promise.all([
     c.env.DB.prepare(`SELECT COUNT(*) as cnt, COALESCE(MAX(updated_at), 0) as max_upd FROM tracks`).first<{
       cnt: number;
       max_upd: number;
@@ -469,12 +484,20 @@ app.get('/api/sync/version', async (c) => {
     c.env.DB.prepare(`SELECT COALESCE(MAX(created_at), 0) as max_upd FROM feedback`).first<{
       max_upd: number;
     }>(),
+    c.env.DB.prepare(`SELECT COALESCE(MAX(updated_at), 0) as max_upd FROM playlists`).first<{
+      max_upd: number;
+    }>(),
+    c.env.DB.prepare(`SELECT COALESCE(MAX(updated_at), 0) as max_upd FROM algorithm_settings`).first<{
+      max_upd: number;
+    }>(),
   ]);
   const lastUpdated = Math.max(
     tracksRow?.max_upd ?? 0,
     locksRow?.max_upd ?? 0,
     settingsRow?.max_upd ?? 0,
-    feedbackRow?.max_upd ?? 0
+    feedbackRow?.max_upd ?? 0,
+    playlistsRow?.max_upd ?? 0,
+    algoRow?.max_upd ?? 0
   );
   return c.json({
     version: getRealtimeVersion(),
@@ -828,6 +851,7 @@ app.post('/api/tracks/upload', async (c) => {
 
   publishRealtimeEvent('track:created', { trackId });
   incrementR2Ops(c.env, c.executionCtx, 1, 0);
+  bumpSync(c.env, c.executionCtx);
   return c.json({ track: mapTrack(createdRow, new Set()) }, 201);
 });
 
@@ -959,13 +983,14 @@ app.post('/api/favorites/:trackId', async (c) => {
     .bind(userId, trackId)
     .first<{ track_id: string }>();
 
+  const nowMs = Date.now();
   let isFavorited = false;
   if (existing) {
     await c.env.DB.batch([
       c.env.DB.prepare(`DELETE FROM favorites WHERE user_id = ? AND track_id = ?`).bind(userId, trackId),
       c.env.DB.prepare(
-        `UPDATE tracks SET favorite_count = MAX(0, favorite_count - 1) WHERE id = ?`
-      ).bind(trackId),
+        `UPDATE tracks SET favorite_count = MAX(0, favorite_count - 1), updated_at = ? WHERE id = ?`
+      ).bind(nowMs, trackId),
     ]);
     isFavorited = false;
   } else {
@@ -973,12 +998,15 @@ app.post('/api/favorites/:trackId', async (c) => {
       c.env.DB.prepare(`INSERT INTO favorites (user_id, track_id, created_at) VALUES (?, ?, ?)`).bind(
         userId,
         trackId,
-        Date.now()
+        nowMs
       ),
-      c.env.DB.prepare(`UPDATE tracks SET favorite_count = favorite_count + 1 WHERE id = ?`).bind(trackId),
+      c.env.DB.prepare(
+        `UPDATE tracks SET favorite_count = favorite_count + 1, updated_at = ? WHERE id = ?`
+      ).bind(nowMs, trackId),
     ]);
     isFavorited = true;
   }
+  bumpSync(c.env, c.executionCtx);
 
   const updated = await c.env.DB.prepare(`SELECT favorite_count FROM tracks WHERE id = ?`)
     .bind(trackId)
@@ -1023,6 +1051,7 @@ app.post('/api/playlists', async (c) => {
   }
 
   publishRealtimeEvent('playlist:updated', { playlistId: id });
+  bumpSync(c.env, c.executionCtx);
   return c.json(
     {
       playlist: {
@@ -1067,6 +1096,7 @@ app.post('/api/playlists/:id/tracks', async (c) => {
   ]);
 
   publishRealtimeEvent('playlist:updated', { playlistId });
+  bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true });
 });
 
@@ -1087,6 +1117,7 @@ app.delete('/api/playlists/:id/tracks/:trackId', async (c) => {
     .bind(playlistId, trackId)
     .run();
   publishRealtimeEvent('playlist:updated', { playlistId });
+  bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true });
 });
 
@@ -1107,6 +1138,7 @@ app.delete('/api/playlists/:id', async (c) => {
     c.env.DB.prepare(`DELETE FROM playlists WHERE id = ? AND user_id = ?`).bind(playlistId, userId),
   ]);
   publishRealtimeEvent('playlist:updated', { playlistId });
+  bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true });
 });
 
@@ -1606,6 +1638,7 @@ app.patch('/api/admin/tracks/:id', async (c) => {
 
   const updated = await c.env.DB.prepare(`SELECT * FROM tracks WHERE id = ?`).bind(id).first<TrackRow>();
   publishRealtimeEvent('catalog:updated', { trackId: id });
+  bumpSync(c.env, c.executionCtx);
   return c.json({ track: updated ? mapTrack(updated, new Set()) : null });
 });
 
@@ -1641,6 +1674,7 @@ app.delete('/api/admin/tracks/:id', async (c) => {
   audioMetaCache.delete(id);
 
   publishRealtimeEvent('catalog:updated', { trackId: id, deleted: true });
+  bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true, id });
 });
 
@@ -1649,6 +1683,7 @@ app.post('/api/admin/maintenance/cleanup', async (c) => {
   if (blocked) return blocked;
   const stats = await pruneDatabase(c.env);
   publishRealtimeEvent('catalog:updated', { cleanup: true });
+  bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true, stats });
 });
 
@@ -1695,6 +1730,7 @@ app.put('/api/admin/algorithm', async (c) => {
     .run();
 
   publishRealtimeEvent('catalog:updated', { algorithm: true });
+  bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true, algorithm: next });
 });
 
@@ -1738,6 +1774,7 @@ app.put('/api/admin/settings', async (c) => {
     .run();
 
   publishRealtimeEvent('catalog:updated', { settings: true });
+  bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true, appSettings: { uploadsEnabled, appName } });
 });
 
@@ -1781,6 +1818,7 @@ app.post('/api/feedback', async (c) => {
     .run();
 
   publishRealtimeEvent('catalog:updated', { feedbackId: id });
+  bumpSync(c.env, c.executionCtx);
   const item: FeedbackDTO = {
     id,
     userId,
@@ -1810,6 +1848,7 @@ app.patch('/api/admin/feedback/:id', async (c) => {
 
   await c.env.DB.prepare(`UPDATE feedback SET status = ? WHERE id = ?`).bind(status, id).run();
   publishRealtimeEvent('catalog:updated', { feedbackId: id, status });
+  bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true, id, status });
 });
 
@@ -1820,6 +1859,7 @@ app.delete('/api/admin/feedback/:id', async (c) => {
   const id = c.req.param('id');
   await c.env.DB.prepare(`DELETE FROM feedback WHERE id = ?`).bind(id).run();
   publishRealtimeEvent('catalog:updated', { feedbackId: id, deleted: true });
+  bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true, id });
 });
 

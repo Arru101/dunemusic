@@ -1757,3 +1757,73 @@ input[type='range'].dune-range::-moz-range-thumb {
 @media (prefers-reduced-motion: reduce) {
   .mini-progress-fill { transition: none; }
 }
+
+/* -- Mobile premium chrome & accurate backdrop ----------------------- */
+@media (max-width: 720px) {
+  html, body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Backdrop: crisper top aurora under the header, calmer lower band,
+     and a slower, shorter drift tuned for small panels. */
+  .dune-backdrop {
+    background:
+      radial-gradient(ellipse 120% 26% at 50% -4%, rgba(212, 138, 78, 0.34) 0%, transparent 70%),
+      radial-gradient(ellipse 90% 22% at 12% 30%, rgba(184, 93, 40, 0.10) 0%, transparent 66%),
+      linear-gradient(180deg, #F8F3EC 0%, #F5EFE6 46%, #EFE5D7 100%);
+  }
+
+  [data-theme='dark'] .dune-backdrop {
+    background:
+      radial-gradient(ellipse 120% 26% at 50% -4%, rgba(229, 184, 135, 0.20) 0%, transparent 70%),
+      radial-gradient(ellipse 90% 22% at 12% 30%, rgba(184, 93, 40, 0.12) 0%, transparent 66%),
+      linear-gradient(180deg, #191410 0%, #16120F 55%, #120E0C 100%);
+  }
+
+  .dune-backdrop::after {
+    animation-duration: 64s;
+    background:
+      radial-gradient(ellipse 44% 20% at 32% 24%, rgba(212, 138, 78, 0.10) 0%, transparent 72%),
+      radial-gradient(ellipse 40% 18% at 66% 62%, rgba(184, 93, 40, 0.07) 0%, transparent 74%);
+  }
+
+  [data-theme='dark'] .dune-backdrop::after {
+    background:
+      radial-gradient(ellipse 44% 20% at 32% 24%, rgba(229, 184, 135, 0.09) 0%, transparent 72%),
+      radial-gradient(ellipse 40% 18% at 66% 62%, rgba(184, 93, 40, 0.09) 0%, transparent 74%);
+  }
+
+  @keyframes duneDrift {
+    from { transform: translate3d(-0.8%, -0.6%, 0) scale(1); }
+    to   { transform: translate3d(0.9%, 0.7%, 0) scale(1.03); }
+  }
+
+  /* Toasts become slim centered pills above the header */
+  .toast-card {
+    border-radius: 999px;
+    padding: 7px 14px 7px 16px;
+    box-shadow: 0 8px 22px -10px rgba(56, 36, 18, 0.28);
+  }
+
+  .toast-title { font-size: 0.78rem; }
+  .toast-message { font-size: 0.71rem; }
+
+  /* Mini-player hairline respects the curved top corners cleanly */
+  .mini-progress-edge { height: 2px; }
+  .mini-progress-fill { border-radius: 0 2px 2px 0; }
+
+  /* Smooth momentum scrolling for scrollable surfaces */
+  .content-container,
+  .modal-sheet,
+  .genre-slider-track {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) and (max-width: 720px) {
+  .dune-backdrop::after { animation: none; }
+}

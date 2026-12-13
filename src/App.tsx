@@ -344,7 +344,7 @@ export function App() {
     };
 
     checkVersion();
-    const versionPoll = window.setInterval(checkVersion, 5000);
+    const versionPoll = window.setInterval(checkVersion, 3000);
 
     const onVisibility = () => {
       if (!document.hidden) triggerLiveSync();
