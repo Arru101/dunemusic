@@ -4,6 +4,8 @@ export interface ExtractedAudioMeta {
   durationSec: number;
 }
 
+let decodeQueue: Promise<unknown> = Promise.resolve();
+
 /**
  * Extracts duration via HTMLAudioElement / Web Audio API fallback and infers
  * title & artist from filename when a user uploads from a phone or desktop browser.
@@ -37,7 +39,7 @@ export async function extractAudioMetadata(file: File): Promise<ExtractedAudioMe
     const timer = window.setTimeout(() => {
       cleanup();
       resolve(0);
-    }, 3500);
+    }, 8000);
 
     audio.onloadedmetadata = () => {
       window.clearTimeout(timer);
@@ -55,16 +57,26 @@ export async function extractAudioMetadata(file: File): Promise<ExtractedAudioMe
     audio.src = objectUrl;
   });
 
-  // Web Audio API fallback only for smaller files to avoid mobile memory spikes
-  if (durationSec <= 0 && file.size > 0 && file.size < 10 * 1024 * 1024) {
-    try {
+  // Web Audio API fallback for files whose metadata probe fails.
+  // Decodes run strictly one-at-a-time (shared queue) with a raised size cap,
+  // because concurrent decodeAudioData jobs on large buffers fail spuriously.
+  if (durationSec <= 0 && file.size > 0 && file.size < 40 * 1024 * 1024) {
+    const run = async () => {
       const ctx = new AudioContext();
-      const buffer = await file.arrayBuffer();
-      const decoded = await ctx.decodeAudioData(buffer);
-      durationSec = Number.isFinite(decoded.duration) ? decoded.duration : 0;
-      await ctx.close();
+      try {
+        const buffer = await file.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(buffer);
+        durationSec = Number.isFinite(decoded.duration) ? decoded.duration : 0;
+      } finally {
+        await ctx.close().catch(() => undefined);
+      }
+    };
+    try {
+      const chained = decodeQueue.then(run, run);
+      decodeQueue = chained.catch(() => undefined);
+      await chained;
     } catch {
-      // Duration will be backfilled automatically on first playback
+      // Duration will be repaired by the server-side parser or playback backfill
     }
   }
 

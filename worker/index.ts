@@ -4,6 +4,7 @@ import { getCookie, setCookie } from 'hono/cookie';
 import type { Env } from './env';
 import { hashPasscode, randomToken, sha256Hex, verifyPasscode } from './crypto';
 import { ensureSchemaAndSeed, maybePruneDatabase, pruneDatabase } from './seed';
+import { parseAudioDuration } from './duration';
 import {
   computeSmartQueue,
   computeTrendingFeed,
@@ -93,6 +94,46 @@ function incrementR2Ops(
   const elapsed = Date.now() - opAccLastFlush;
   if (total >= OP_FLUSH_BATCH_SIZE || elapsed >= OP_FLUSH_INTERVAL_MS) {
     flushR2Ops(env, ctx);
+  }
+}
+
+// Background repair of tracks stored without a duration: parse the audio bytes
+// in R2 and persist the measured duration + bitrate. Processes a bounded batch
+// per bootstrap call until none remain.
+const HEAL_BATCH = 5;
+let lastDurationHealAt = 0;
+
+async function healDurations(env: Env): Promise<void> {
+  const now = Date.now();
+  if (now - lastDurationHealAt < 5 * 60 * 1000) return;
+  lastDurationHealAt = now;
+
+  const rows = await env.DB.prepare(
+    `SELECT id, audio_key, audio_size FROM tracks
+     WHERE (duration_sec IS NULL OR duration_sec <= 0)
+       AND (audio_key LIKE '%.mp3' OR audio_key LIKE '%.wav' OR audio_key LIKE '%.m4a'
+            OR audio_key LIKE '%.mp4' OR audio_key LIKE '%.aac')
+     LIMIT ?`
+  )
+    .bind(HEAL_BATCH)
+    .all<{ id: string; audio_key: string; audio_size: number }>();
+
+  for (const row of rows.results) {
+    try {
+      const obj = await env.MEDIA_BUCKET.get(row.audio_key);
+      if (!obj) continue;
+      const bytes = new Uint8Array(await obj.arrayBuffer());
+      const ext = row.audio_key.split('.').pop()?.toLowerCase() ?? '';
+      const parsed = parseAudioDuration(bytes, ext, row.audio_size || bytes.byteLength);
+      if (parsed && parsed > 1) {
+        const bitrate = Math.min(1411, Math.max(64, Math.round(((row.audio_size || bytes.byteLength) * 8) / (parsed * 1000))));
+        await env.DB.prepare(
+          `UPDATE tracks SET duration_sec = ?, bitrate_kbps = ?, updated_at = ? WHERE id = ?`
+        ).bind(parsed, bitrate, now, row.id).run();
+      }
+    } catch {
+      // skip this row; next pass retries remaining ones
+    }
   }
 }
 
@@ -498,7 +539,7 @@ app.get('/api/bootstrap', async (c) => {
     ]);
 
   if (c.executionCtx && typeof c.executionCtx.waitUntil === 'function') {
-    c.executionCtx.waitUntil(maybePruneDatabase(c.env));
+    c.executionCtx.waitUntil(Promise.allSettled([maybePruneDatabase(c.env), healDurations(c.env)]));
   }
 
   const favoriteIds = new Set(favsRes.results.map((f) => f.track_id));
@@ -696,14 +737,36 @@ app.post('/api/tracks/upload', async (c) => {
         .slice(0, 10)
     : [genre.toLowerCase(), mood.toLowerCase()];
 
-  const durationSec = Math.max(0, Number(form.get('durationSec') ?? 0) || 0);
-  const bpmRaw = Number(form.get('bpm') ?? 0);
-  const bpm = bpmRaw >= 40 && bpmRaw <= 240 ? Math.round(bpmRaw) : null;
+  let durationSec = Math.max(0, Number(form.get('durationSec') ?? 0) || 0);
 
   const trackId = `trk_${randomToken(8)}`;
   const audioExt = ALLOWED_AUDIO_EXTENSIONS.has(ext) ? ext : 'mp3';
   const audioMime = inferAudioMime(audioExt, audioFile.type);
   const audioKey = `tracks/${trackId}.${audioExt}`;
+
+  // Server-side duration parsing when the client could not measure it,
+  // so no track is ever catalogued with 0:00.
+  if (!(durationSec > 0)) {
+    try {
+      const SLICE = 1024 * 1024;
+      const head = new Uint8Array(
+        await audioFile.slice(0, Math.min(audioFile.size, SLICE)).arrayBuffer()
+      );
+      let parsed = parseAudioDuration(head, audioExt, audioFile.size);
+      if (!parsed && (audioExt === 'm4a' || audioExt === 'mp4' || audioExt === 'aac')) {
+        const tail = new Uint8Array(
+          await audioFile.slice(Math.max(0, audioFile.size - SLICE)).arrayBuffer()
+        );
+        parsed = parseAudioDuration(tail, audioExt, audioFile.size);
+      }
+      if (parsed && parsed > 0) durationSec = parsed;
+    } catch {
+      // fall back to playback-time backfill
+    }
+  }
+
+  const bpmRaw = Number(form.get('bpm') ?? 0);
+  const bpm = bpmRaw >= 40 && bpmRaw <= 240 ? Math.round(bpmRaw) : null;
 
   const palettes = ['#D48A4E', '#B85D28', '#9F4D20', '#C68652'];
   const palette = palettes[Math.floor(Math.random() * palettes.length)];
