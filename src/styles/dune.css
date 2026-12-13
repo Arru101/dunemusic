@@ -1693,3 +1693,67 @@ input[type='range'].dune-range::-moz-range-thumb {
   .dune-backdrop::after { animation: none; }
   .toast-card { animation: none; }
 }
+
+/* -- Mini-player edge progress accent ------------------------------- */
+.mini-progress-edge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2.5px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(132, 114, 100, 0.10), rgba(132, 114, 100, 0.22));
+}
+
+[data-theme='dark'] .mini-progress-edge {
+  background: linear-gradient(90deg, rgba(229, 184, 135, 0.08), rgba(229, 184, 135, 0.16));
+}
+
+.mini-progress-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border-radius: 0 3px 3px 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 180ms linear;
+  background: linear-gradient(
+    90deg,
+    rgba(212, 138, 78, 0) 0%,
+    var(--accent-primary) 4%,
+    var(--accent-primary-hover) 100%
+  );
+  box-shadow:
+    0 0 10px rgba(212, 138, 78, 0.45),
+    0 1px 2px rgba(56, 36, 18, 0.18);
+}
+
+[data-theme='dark'] .mini-progress-fill {
+  box-shadow:
+    0 0 12px rgba(229, 184, 135, 0.35),
+    0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.mini-progress-head {
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-primary-hover);
+  border: 1.5px solid #fffaf3;
+  box-shadow: 0 0 0 3px rgba(212, 138, 78, 0.18), 0 1px 4px rgba(35, 27, 21, 0.3);
+  transform: translate(-50%, -50%) scale(0.6);
+  opacity: 0;
+  transition: opacity 200ms ease, transform 200ms var(--ease-dune);
+}
+
+.mini-player:hover .mini-progress-head,
+.mini-player:focus-within .mini-progress-head {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-progress-fill { transition: none; }
+}

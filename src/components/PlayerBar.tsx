@@ -118,25 +118,10 @@ export function PlayerBar({
     <>
       {/* Persistent Minimal Glass Mini-Player with Live Waves */}
       <div className="mini-player glass-strong">
-        <div
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            top: 0,
-            height: 2.5,
-            background: 'var(--border-sand)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              width: `${pct}%`,
-              height: '100%',
-              background: 'var(--accent-primary)',
-              transition: 'width 160ms linear',
-            }}
-          />
+        {/* Edge-integrated progress accent — blends into the glass border */}
+        <div className="mini-progress-edge" aria-hidden="true">
+          <div className="mini-progress-fill" style={{ transform: `scaleX(${pct / 100})` }} />
+          <div className="mini-progress-head" style={{ left: `${pct}%` }} />
         </div>
 
         <div className="mini-player-grid">
