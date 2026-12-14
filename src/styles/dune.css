@@ -4174,3 +4174,17 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.dune-logo-svg {
+  display: block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 6px 14px rgba(143, 65, 23, 0.28));
+  transition: transform 280ms var(--ease-dune), filter 280ms var(--ease-dune);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dune-logo-svg:hover {
+    transform: scale(1.05);
+    filter: drop-shadow(0 8px 18px rgba(184, 93, 40, 0.4));
+  }
+}
