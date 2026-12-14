@@ -4252,3 +4252,76 @@ body {
     -webkit-backdrop-filter: none;
   }
 }
+
+
+/* ─── Larger Luxury CD Size (Smooth 60fps GPU Spin) ──────────────────────── */
+.recent-cds-row {
+  gap: 22px;
+}
+
+.recent-cd-btn .recent-cd-stage {
+  width: 82px;
+  height: 82px;
+}
+
+.recent-cd-btn .recent-cd-disc {
+  width: 78px;
+  height: 78px;
+}
+
+.recent-cd-btn .recent-cd-clamp {
+  width: 36px;
+  height: 36px;
+}
+
+.recent-cd-btn .recent-cd-spindle {
+  width: 24px;
+  height: 24px;
+}
+
+.recent-cd-btn .recent-cd-hole {
+  width: 8px;
+  height: 8px;
+}
+
+.recent-cd-btn .recent-cd-badge {
+  width: 22px;
+  height: 22px;
+  right: -2px;
+  bottom: -2px;
+}
+
+.recent-cd-short-name {
+  max-width: 108px;
+  font-size: 0.78rem;
+}
+
+@media (max-width: 640px) {
+  .recent-cds-row {
+    gap: 18px;
+  }
+  .recent-cd-btn .recent-cd-stage {
+    width: 70px;
+    height: 70px;
+  }
+  .recent-cd-btn .recent-cd-disc {
+    width: 66px;
+    height: 66px;
+  }
+  .recent-cd-btn .recent-cd-clamp {
+    width: 30px;
+    height: 30px;
+  }
+  .recent-cd-btn .recent-cd-spindle {
+    width: 20px;
+    height: 20px;
+  }
+  .recent-cd-btn .recent-cd-hole {
+    width: 6px;
+    height: 6px;
+  }
+  .recent-cd-short-name {
+    max-width: 90px;
+    font-size: 0.73rem;
+  }
+}
