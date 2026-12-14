@@ -3381,3 +3381,78 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+
+/* ─── Modern Genre Slider Mask & Physics ──────────────────────────────────── */
+@property --mask-left {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --mask-right {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+.genre-slider-track {
+  padding: 4px 4px 6px;
+  --mask-left: 0px;
+  --mask-right: 0px;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0px,
+    rgba(0, 0, 0, 0.35) calc(var(--mask-left) * 0.45),
+    #000 var(--mask-left),
+    #000 calc(100% - var(--mask-right)),
+    rgba(0, 0, 0, 0.35) calc(100% - var(--mask-right) * 0.45),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0px,
+    rgba(0, 0, 0, 0.35) calc(var(--mask-left) * 0.45),
+    #000 var(--mask-left),
+    #000 calc(100% - var(--mask-right)),
+    rgba(0, 0, 0, 0.35) calc(100% - var(--mask-right) * 0.45),
+    transparent 100%
+  );
+  transition: --mask-left 260ms var(--ease-dune), --mask-right 260ms var(--ease-dune);
+}
+
+.genre-slider-track.is-masked-right {
+  --mask-left: 0px;
+  --mask-right: 48px;
+}
+
+.genre-slider-track.is-masked-left {
+  --mask-left: 48px;
+  --mask-right: 0px;
+}
+
+.genre-slider-track.is-masked-both {
+  --mask-left: 44px;
+  --mask-right: 44px;
+}
+
+.genre-slider-track.is-dragging {
+  scroll-behavior: auto;
+  scroll-snap-type: none;
+  cursor: grabbing;
+}
+
+.genre-slider-arrow {
+  width: 30px;
+  height: 30px;
+  top: calc(50% - 1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 8px 20px -6px rgba(45, 28, 14, 0.28);
+}
+
+[data-theme='dark'] .genre-slider-arrow {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.12),
+    0 8px 22px -6px rgba(0, 0, 0, 0.7);
+}

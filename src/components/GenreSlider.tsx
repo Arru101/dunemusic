@@ -19,6 +19,7 @@ export const GenreSlider = memo(function GenreSlider({ categories, selected, onS
 
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
   const updateEdgeState = useCallback(() => {
     const el = trackRef.current;
@@ -73,8 +74,9 @@ export const GenreSlider = memo(function GenreSlider({ categories, selected, onS
     const el = trackRef.current;
     if (!el || !dragState.current.active) return;
     const delta = e.clientX - dragState.current.startX;
-    if (Math.abs(delta) > 6) {
+    if (Math.abs(delta) > 6 && !dragState.current.moved) {
       dragState.current.moved = true;
+      setIsDragging(true);
     }
     if (dragState.current.moved) {
       el.scrollLeft = dragState.current.scrollLeft - delta;
@@ -83,6 +85,7 @@ export const GenreSlider = memo(function GenreSlider({ categories, selected, onS
 
   const handlePointerUp = () => {
     dragState.current.active = false;
+    setIsDragging(false);
   };
 
   const maskClass =
@@ -109,7 +112,7 @@ export const GenreSlider = memo(function GenreSlider({ categories, selected, onS
 
       <div
         ref={trackRef}
-        className={`genre-slider-track ${maskClass}`}
+        className={`genre-slider-track ${maskClass}${isDragging ? ' is-dragging' : ''}`}
         onScroll={updateEdgeState}
         onWheel={handleWheel}
         onPointerDown={handlePointerDown}
