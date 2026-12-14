@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { TrackDTO } from '../../shared/types';
 import { api } from '../lib/api';
-import { extractAudioMetadata } from '../lib/audioMeta';
+import { extractAudioMetadata, parseTrackFilename } from '../lib/audioMeta';
 import { formatBytes, formatDuration } from '../lib/format';
 
 interface UploadModalProps {
@@ -33,18 +33,6 @@ const MOODS = ['Warm', 'Romantic', 'Sad', 'Happy', 'Chill', 'Energetic', 'Atmosp
 const MAX_BYTES = 50 * 1024 * 1024;
 const ALLOWED_EXT = ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'webm', 'flac'];
 const UPLOAD_CONCURRENCY = 3;
-
-/** Filename -> {title, artist}. "Artist - Song.mp3" and "Artist_-_Song.mp3" both parse. */
-function parseFileName(name: string): { title: string; artist: string } {
-  const base = name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
-  if (base.includes(' - ')) {
-    const [left, ...right] = base.split(' - ');
-    if (left.trim() && right.join(' - ').trim()) {
-      return { artist: left.trim(), title: right.join(' - ').trim() };
-    }
-  }
-  return { title: base || 'Untitled Track', artist: '' };
-}
 
 function isAudioFile(file: File): boolean {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
@@ -68,11 +56,8 @@ function SingleUpload({
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
-  const [titleDirty, setTitleDirty] = useState(false);
-  const [artistDirty, setArtistDirty] = useState(false);
   const [genre, setGenre] = useState(defaultGenre || 'Ambient');
   const [mood, setMood] = useState('Warm');
-  const [tags, setTags] = useState('');
   const [durationSec, setDurationSec] = useState(0);
   const [legalConfirmed, setLegalConfirmed] = useState(false);
   const [extracting, setExtracting] = useState(false);
@@ -91,15 +76,15 @@ function SingleUpload({
     if (!file) return;
     setError('');
     if (!isAudioFile(file)) {
-      setError(file.size > MAX_BYTES ? 'Maximum file size is 50 MB.' : 'Unsupported format. Use MP3, AAC/M4A, WAV, OGG, or WebM.');
+      setError(file.size > MAX_BYTES ? 'Maximum file size is 50 MB.' : 'Unsupported format. Use MP3, AAC/M4A, WAV, OGG, FLAC, or WebM.');
       return;
     }
     setAudioFile(file);
     setExtracting(true);
     try {
       const meta = await extractAudioMetadata(file);
-      if (!titleDirty) setTitle(meta.title);
-      if (!artistDirty) setArtist(meta.artist);
+      setTitle(meta.title);
+      setArtist(meta.artist);
       setDurationSec(meta.durationSec);
     } finally {
       setExtracting(false);
@@ -124,7 +109,7 @@ function SingleUpload({
       fd.append('title', title.trim() || audioFile.name.replace(/\.[^.]+$/, ''));
       fd.append('artist', artist.trim() || 'Independent Nomad');
       fd.append('genre', genre); fd.append('mood', mood);
-      fd.append('tags', tags); fd.append('durationSec', String(durationSec));
+      fd.append('durationSec', String(durationSec));
       fd.append('legalConfirmed', 'true');
       const created = await api.uploadTrackWithProgress(fd, setProgress, controller.signal);
       onToast('Track published', `${created.title} — ${created.artist}`, 'success');
@@ -165,10 +150,10 @@ function SingleUpload({
       </label>
 
       <input className="input-dune" value={title}
-        onChange={(e) => { setTitle(e.target.value); setTitleDirty(true); }}
+        onChange={(e) => setTitle(e.target.value)}
         placeholder="Song name" disabled={uploading} />
       <input className="input-dune" value={artist}
-        onChange={(e) => { setArtist(e.target.value); setArtistDirty(true); }}
+        onChange={(e) => setArtist(e.target.value)}
         placeholder="Artist name" disabled={uploading} />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -179,9 +164,6 @@ function SingleUpload({
           {MOODS.map((m) => <option key={m} value={m}>{m}</option>)}
         </select>
       </div>
-
-      <input className="input-dune" value={tags} onChange={(e) => setTags(e.target.value)}
-        placeholder="Tags (optional, comma-separated)" disabled={uploading} />
 
       <label style={{
         display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.8rem',
@@ -276,7 +258,20 @@ function BulkUpload({ defaultGenre, onClose, onUploaded, onBusyChange, onToast }
         const entry = entries[my];
         try {
           const meta = await extractAudioMetadata(entry.file);
-          updateFile(entry.id, { durationSec: meta.durationSec, extracting: false });
+          setFiles((prev) =>
+            prev.map((f) =>
+              f.id === entry.id
+                ? {
+                    ...f,
+                    durationSec: meta.durationSec,
+                    extracting: false,
+                    title: f.title === entry.title ? meta.title : f.title,
+                    artist: f.artist === entry.artist ? meta.artist : f.artist,
+                  }
+                : f
+            )
+          );
+          if (meta.durationSec > 0) durationRef.current.set(entry.id, meta.durationSec);
         } catch {
           updateFile(entry.id, { extracting: false });
         }
@@ -295,7 +290,7 @@ function BulkUpload({ defaultGenre, onClose, onUploaded, onBusyChange, onToast }
       const key = `${file.name}:${file.size}`;
       if (queueKeysRef.current.has(key)) { dupes++; continue; }
       queueKeysRef.current.add(key);
-      const meta = parseFileName(file.name);
+      const meta = parseTrackFilename(file.name);
       const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       newEntries.push({
         id,
