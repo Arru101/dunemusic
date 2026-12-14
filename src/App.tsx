@@ -223,7 +223,7 @@ export function App() {
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       flushPlayback();
-      if (isPlayingRef.current && !allowExitRef.current) {
+      if (!allowExitRef.current) {
         e.preventDefault();
         e.returnValue = '';
       }
@@ -236,9 +236,9 @@ export function App() {
     };
   }, [savePlaybackState]);
 
-  // Root back-button guard: show Close Player / Stay / Exit popup when leaving with active audio
+  // Root back-button guard: show Stay / Exit popup when leaving the web app
   useEffect(() => {
-    if (!currentTrack || playerExpanded) return;
+    if (playerExpanded) return;
     if (!exitGuardPushedRef.current && !window.history.state?.duneExitGuard) {
       window.history.pushState({ duneExitGuard: true }, '');
       exitGuardPushedRef.current = true;
@@ -247,39 +247,16 @@ export function App() {
     const onPopState = () => {
       if (allowExitRef.current) return;
       if (expandedHistoryRef.current) return;
-      if (currentTrackRef.current) {
-        exitGuardPushedRef.current = false;
-        setExitModalOpen(true);
-      }
+      exitGuardPushedRef.current = false;
+      setExitModalOpen(true);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [currentTrack, playerExpanded]);
-
-  const handleClosePlayerOnly = useCallback(() => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-    }
-    setIsPlaying(false);
-    setIsBuffering(false);
-    setCurrentTrack(null);
-    setCurrentTime(0);
-    setDuration(0);
-    setPlayerExpanded(false);
-    setExitModalOpen(false);
-    try {
-      localStorage.removeItem(PLAYBACK_STATE_KEY);
-    } catch {
-      // ignore
-    }
-  }, []);
+  }, [playerExpanded]);
 
   const handleStayInApp = useCallback(() => {
     setExitModalOpen(false);
-    if (currentTrackRef.current && !exitGuardPushedRef.current) {
+    if (!exitGuardPushedRef.current) {
       window.history.pushState({ duneExitGuard: true }, '');
       exitGuardPushedRef.current = true;
     }
@@ -1856,12 +1833,11 @@ export function App() {
         />
       )}
 
-      {exitModalOpen && currentTrack && (
+      {exitModalOpen && (
         <ExitConfirmModal
           track={currentTrack}
           isPlaying={isPlaying}
           analyser={analyser}
-          onClosePlayer={handleClosePlayerOnly}
           onStay={handleStayInApp}
           onExit={handleExitApp}
         />
