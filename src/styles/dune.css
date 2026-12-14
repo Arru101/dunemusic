@@ -4188,3 +4188,35 @@ body {
     filter: drop-shadow(0 8px 18px rgba(184, 93, 40, 0.4));
   }
 }
+
+
+/* ─── Whole-App Final Polish: Compact Mobile Track Rows & Borderless Toasts ── */
+@media (max-width: 480px) {
+  .track-row-duration {
+    display: none;
+  }
+  .track-row-actions {
+    gap: 2px !important;
+  }
+  .list-player-row .btn-icon {
+    width: 34px !important;
+    height: 34px !important;
+  }
+}
+
+.toast-card {
+  border: none !important;
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+    0 14px 32px -12px rgba(45, 28, 14, 0.24);
+}
+
+[data-theme='dark'] .toast-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.1),
+    inset 0 0 0 1px rgba(229, 184, 135, 0.1),
+    0 16px 36px -12px rgba(0, 0, 0, 0.72);
+}

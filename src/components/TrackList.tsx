@@ -151,11 +151,12 @@ export const TrackList = memo(function TrackList({
 
             {/* Duration & Minimal Actions */}
             <div
+              className="track-row-actions"
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
               onClick={(e) => e.stopPropagation()}
             >
               <span
-                className="tabular"
+                className="tabular track-row-duration"
                 style={{
                   fontSize: '0.78rem',
                   color: 'var(--text-muted)',

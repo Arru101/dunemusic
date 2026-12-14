@@ -195,10 +195,18 @@ export function App() {
 
       const audio = audioRef.current;
       if (audio) {
-        audio.src = match.audioUrl;
-        if (saved.wasPlaying) {
-          audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
-        }
+        resolveOfflineAudioSrc(match.audioUrl).then((resolved) => {
+          if (currentTrackRef.current?.id !== match.id) {
+            resolved.revoke?.();
+            return;
+          }
+          offlineBlobRevokeRef.current?.();
+          offlineBlobRevokeRef.current = resolved.revoke ?? null;
+          audio.src = resolved.src;
+          if (saved.wasPlaying) {
+            audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+          }
+        });
       }
     } catch {
       // ignore corrupted storage
