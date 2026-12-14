@@ -3351,3 +3351,33 @@ body {
     animation: none !important;
   }
 }
+
+
+/* Fix: ensure Recently Played CD card text truncates cleanly without overlapping */
+.recent-cd-card {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.recent-cd-meta {
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.recent-cd-title-row {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.recent-cd-title,
+.recent-cd-artist {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
