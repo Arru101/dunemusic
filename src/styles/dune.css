@@ -3033,6 +3033,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  background: conic-gradient(from 20deg, #9f4d20 0deg, #f2dec4 65deg, #7c3612 140deg, #e8c7a1 215deg, #9f4d20 300deg, #f2dec4 360deg);
   background:
     radial-gradient(circle at 50% 50%, rgba(255, 250, 243, 0.14) 0%, transparent 44%),
     conic-gradient(
@@ -4219,4 +4220,35 @@ body {
     inset 0 1px 0 rgba(255, 244, 230, 0.1),
     inset 0 0 0 1px rgba(229, 184, 135, 0.1),
     0 16px 36px -12px rgba(0, 0, 0, 0.72);
+}
+
+
+/* ─── Universal Cross-Browser Compatibility & Zero-Lag Performance ────────── */
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.expanded-player-sheet {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.recent-cd-halo {
+  background: radial-gradient(circle, rgba(212, 138, 78, 0.34) 0%, transparent 72%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--cd-accent, #D48A4E) 38%, transparent) 0%, transparent 72%);
+}
+
+/* Zero-lag rendering for large track lists on all devices */
+.list-player-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 62px;
+}
+
+/* Remove costly per-row blur on mobile/low-power GPUs so scrolling stays 60-120fps */
+@media (max-width: 720px) {
+  .list-player-row {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }

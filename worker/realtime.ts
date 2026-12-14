@@ -79,7 +79,7 @@ export function createSseResponse(signal?: AbortSignal): Response {
 
       // Send connected frame only — never bleed last event from a prior request
       safeEnqueue(
-        `retry: 500\nevent: sync\ndata: ${JSON.stringify({
+        `retry: 5000\nevent: sync\ndata: ${JSON.stringify({
           type: 'connected',
           version: monotonicVersion,
           ts: Date.now(),
@@ -121,6 +121,8 @@ export function createSseResponse(signal?: AbortSignal): Response {
     headers: {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+      'X-Content-Type-Options': 'nosniff',
       Connection: 'keep-alive',
     },
   });

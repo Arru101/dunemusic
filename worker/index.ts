@@ -407,8 +407,10 @@ async function resolveLockPublicState(
   };
 }
 
-// Middleware: initialize DB + resolve/create user session
+// Middleware: security headers + initialize DB + resolve/create user session
 app.use('/api/*', async (c, next) => {
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
   await ensureSchemaAndSeed(c.env);
 
   const path = c.req.path;

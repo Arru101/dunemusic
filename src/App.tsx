@@ -70,7 +70,11 @@ const DEFAULT_LOCK: LockPublicState = {
 
 export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    return (localStorage.getItem('dune_theme') as 'light' | 'dark') || 'light';
+    try {
+      return (localStorage.getItem('dune_theme') as 'light' | 'dark') || 'light';
+    } catch {
+      return 'light';
+    }
   });
   const [activeTab, setActiveTab] = useState<ViewTab>('discover');
   const [loading, setLoading] = useState(true);
@@ -125,7 +129,15 @@ export function App() {
   const [audioError, setAudioError] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(() => Number(localStorage.getItem('dune_volume') ?? 0.85));
+  const [volume, setVolume] = useState(() => {
+    try {
+      const saved = localStorage.getItem('dune_volume');
+      const n = saved !== null ? Number(saved) : 0.85;
+      return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.85;
+    } catch {
+      return 0.85;
+    }
+  });
   const [muted, setMuted] = useState(false);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>('off');
@@ -330,7 +342,11 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('dune_theme', theme);
+    try {
+      localStorage.setItem('dune_theme', theme);
+    } catch {
+      // ignore restricted storage
+    }
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute('content', theme === 'dark' ? '#16120F' : '#F5EFE6');
@@ -490,24 +506,46 @@ export function App() {
   // Real-time sync: BroadcastChannel (0ms tabs) + SSE push (/api/events/stream) + lightweight 5s fallback check
   useEffect(() => {
     if (typeof BroadcastChannel !== 'undefined') {
-      const bc = new BroadcastChannel('dune-music-sync');
-      broadcastRef.current = bc;
-      bc.onmessage = () => triggerLiveSync();
+      try {
+        const bc = new BroadcastChannel('dune-music-sync');
+        broadcastRef.current = bc;
+        bc.onmessage = () => triggerLiveSync();
+      } catch {
+        // ignore in restricted contexts
+      }
     }
 
     let sse: EventSource | null = null;
+    let sseErrors = 0;
     if (typeof EventSource !== 'undefined') {
-      sse = new EventSource('/api/events/stream');
-      sse.addEventListener('sync', (ev) => {
-        try {
-          const msg = JSON.parse((ev as MessageEvent).data) as { type?: string };
-          if (msg.type && msg.type !== 'connected') {
-            triggerLiveSync();
+      try {
+        sse = new EventSource('/api/events/stream');
+        sse.onopen = () => {
+          sseErrors = 0;
+        };
+        sse.onerror = () => {
+          sseErrors += 1;
+          // If blocked/throttled by antivirus/proxy (e.g. Kaspersky HTTPS scan),
+          // close SSE cleanly and rely on the 5s /api/sync/version poll with zero spam.
+          if (sseErrors >= 3) {
+            sse?.close();
+            sse = null;
           }
-        } catch {
-          // ignore malformed SSE frame
-        }
-      });
+        };
+        sse.addEventListener('sync', (ev) => {
+          sseErrors = 0;
+          try {
+            const msg = JSON.parse((ev as MessageEvent).data) as { type?: string };
+            if (msg.type && msg.type !== 'connected') {
+              triggerLiveSync();
+            }
+          } catch {
+            // ignore malformed SSE frame
+          }
+        });
+      } catch {
+        sse = null;
+      }
     }
 
     const checkVersion = async () => {
@@ -532,8 +570,12 @@ export function App() {
     checkVersion();
     const versionPoll = window.setInterval(checkVersion, 5000);
 
+    let lastVisSync = 0;
     const onVisibility = () => {
-      if (!document.hidden) triggerLiveSync();
+      if (!document.hidden && Date.now() - lastVisSync > 2000) {
+        lastVisSync = Date.now();
+        triggerLiveSync();
+      }
     };
     const onUnload = () => {
       sse?.close();

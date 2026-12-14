@@ -20,14 +20,22 @@ const TOKEN_KEYS: Record<LockScope, string> = {
 };
 
 export function getStoredLockToken(scope: LockScope): string {
-  return sessionStorage.getItem(TOKEN_KEYS[scope]) ?? '';
+  try {
+    return sessionStorage.getItem(TOKEN_KEYS[scope]) ?? '';
+  } catch {
+    return '';
+  }
 }
 
 export function setStoredLockToken(scope: LockScope, token: string | null) {
-  if (!token) {
-    sessionStorage.removeItem(TOKEN_KEYS[scope]);
-  } else {
-    sessionStorage.setItem(TOKEN_KEYS[scope], token);
+  try {
+    if (!token) {
+      sessionStorage.removeItem(TOKEN_KEYS[scope]);
+    } else {
+      sessionStorage.setItem(TOKEN_KEYS[scope], token);
+    }
+  } catch {
+    // ignore restricted storage environments
   }
 }
 
