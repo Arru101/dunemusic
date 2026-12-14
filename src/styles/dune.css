@@ -1086,7 +1086,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   .hide-on-mobile {
     display: none !important;
   }
@@ -1156,8 +1156,8 @@ input[type='range'].dune-range::-moz-range-thumb {
     gap: 10px !important;
   }
   .list-player-row .btn-icon {
-    width: 36px !important;
-    height: 36px !important;
+    width: 38px !important;
+    height: 38px !important;
   }
   .mini-player {
     left: 12px;
@@ -2687,7 +2687,7 @@ input[type='range'].dune-range {
 
 /* --- 60fps Performance layer -------------------------------------- */
 
-/* Reduce blur on surfaces that stack — compositing budget */
+/* Reduce blur on surfaces that stack ï¿½ compositing budget */
 .glass-panel {
   backdrop-filter: blur(16px) saturate(160%);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
@@ -2743,7 +2743,7 @@ input[type='range'].dune-range {
   transition: transform 220ms var(--ease-dune), box-shadow 220ms var(--ease-dune);
 }
 
-/* Promote player bar to its own layer once — no layout thrash */
+/* Promote player bar to its own layer once ï¿½ no layout thrash */
 .mini-player {
   transform: translateZ(0);
   -webkit-transform: translateZ(0);
@@ -2758,12 +2758,12 @@ input[type='range'].dune-range {
   isolation: isolate;
 }
 
-/* Genre pills: only opacity+transform — never width/background recalc */
+/* Genre pills: only opacity+transform ï¿½ never width/background recalc */
 .genre-pill {
   transition: transform 160ms var(--ease-dune), opacity 140ms ease, box-shadow 180ms var(--ease-dune);
 }
 
-/* Buttons — transform only */
+/* Buttons ï¿½ transform only */
 .btn-primary {
   transition: transform 160ms var(--ease-dune), box-shadow 180ms var(--ease-dune), opacity 140ms ease;
 }
@@ -2822,7 +2822,7 @@ input[type='range'].dune-range {
   }
 }
 
-/* --- Mobile premium v2 — safe-area, bottom nav, back-nav, animate-enter fix --- */
+/* --- Mobile premium v2 ï¿½ safe-area, bottom nav, back-nav, animate-enter fix --- */
 
 /* animate-enter: use animation-fill-mode + play-state so it only fires on mount */
 .animate-enter {
@@ -2844,51 +2844,49 @@ body {
 }
 
 @media (max-width: 720px) {
-  /* Safe-area aware shell */
   .app-shell {
     display: flex;
     flex-direction: column;
   }
 
-  /* Full-bleed header with notch padding */
   .top-header {
-    padding-top: calc(10px + env(safe-area-inset-top));
+    padding-top: calc(8px + env(safe-area-inset-top));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+
+  .main-area {
+    flex: 1;
+    padding-bottom: calc(168px + env(safe-area-inset-bottom));
+  }
+
+  .mini-player {
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    bottom: calc(82px + env(safe-area-inset-bottom));
+  }
+
+  .mobile-bottom-nav {
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    padding: 5px 6px;
+  }
+
+  .expanded-player-sheet {
+    padding-top: calc(16px + env(safe-area-inset-top));
+    padding-bottom: calc(28px + env(safe-area-inset-bottom));
     padding-left: max(16px, env(safe-area-inset-left));
     padding-right: max(16px, env(safe-area-inset-right));
   }
 
-  /* Content fills remaining space above bottom nav */
-  .main-area {
-    flex: 1;
-    padding-bottom: calc(140px + env(safe-area-inset-bottom));
-  }
-
-  /* Mini-player sits above bottom nav with safe area */
-  .mini-player {
-    left: max(12px, env(safe-area-inset-left));
-    right: max(12px, env(safe-area-inset-right));
-    bottom: calc(80px + env(safe-area-inset-bottom));
-  }
-
-  /* Bottom nav with safe area */
-  .mobile-bottom-nav {
-    padding-bottom: env(safe-area-inset-bottom);
-    left: env(safe-area-inset-left);
-    right: env(safe-area-inset-right);
-  }
-
-  /* Expanded full-screen player — no browser chrome */
-  .expanded-player-sheet {
-    padding-top: calc(20px + env(safe-area-inset-top));
-    padding-bottom: calc(32px + env(safe-area-inset-bottom));
-    padding-left: max(18px, env(safe-area-inset-left));
-    padding-right: max(18px, env(safe-area-inset-right));
-  }
-
-  /* Larger touch targets — 48px minimum per WCAG 2.5.5 */
-  .btn-icon {
-    min-width: 44px;
-    min-height: 44px;
+  .btn,
+  .btn-icon,
+  .genre-pill,
+  .nav-item,
+  .mobile-nav-btn,
+  .list-player-row {
+    touch-action: manipulation;
   }
 
   .nav-item {
@@ -2923,27 +2921,40 @@ body {
     transform: scale(0.92);
   }
 
-  /* Swipe-to-dismiss hint on expanded player */
   .expanded-player-drag-hint {
+    display: block;
     width: 36px;
     height: 4px;
     border-radius: 999px;
     background: var(--border-sand);
-    margin: 0 auto 20px;
-    opacity: 0.6;
+    margin: 0 auto 14px;
+    opacity: 0.7;
+    flex-shrink: 0;
   }
 
-  /* Track rows — bigger tap zone on mobile */
   .list-player-row {
     padding: 13px 12px;
     border-radius: 16px;
   }
 
-  /* Smoother overscroll */
   .content-container,
   .modal-sheet {
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
+  }
+}
+
+.expanded-player-drag-hint {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .list-player-row:hover {
+    transform: none;
+  }
+  .list-player-row:active {
+    transform: scale(0.99);
+    background: var(--bg-surface-elevated);
   }
 }
 

@@ -189,9 +189,14 @@ export function DashboardView({
     [onAppSettingsChange, onToast]
   );
 
+  const hasAnalyticsRef = useRef(false);
+  useEffect(() => {
+    hasAnalyticsRef.current = analytics !== null;
+  }, [analytics]);
+
   useEffect(() => {
     if (!dashboardLock.enabled || dashboardLock.unlocked) {
-      loadAnalytics(false);
+      loadAnalytics(hasAnalyticsRef.current);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dashboardLock.enabled, dashboardLock.unlocked, realtimeTick, loadAnalytics]);

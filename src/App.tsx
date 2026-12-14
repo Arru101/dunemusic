@@ -175,6 +175,39 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.volume = volume;
+      audio.muted = muted;
+    }
+    try {
+      localStorage.setItem('dune_volume', String(volume));
+    } catch {
+      // ignore storage errors
+    }
+  }, [volume, muted]);
+
+  useEffect(() => {
+    if (playerExpanded) {
+      if (!expandedHistoryRef.current) {
+        window.history.pushState({ duneExpanded: true }, '');
+        expandedHistoryRef.current = true;
+      }
+      const onPopState = () => {
+        expandedHistoryRef.current = false;
+        setPlayerExpanded(false);
+      };
+      window.addEventListener('popstate', onPopState);
+      return () => window.removeEventListener('popstate', onPopState);
+    } else if (expandedHistoryRef.current) {
+      expandedHistoryRef.current = false;
+      if (window.history.state?.duneExpanded) {
+        window.history.back();
+      }
+    }
+  }, [playerExpanded]);
+
+  useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('dune_theme', theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
@@ -242,7 +275,7 @@ export function App() {
           // dashboard lock state refreshed via bootstrap; cookie auth needs no client token
         }
 
-        if (data.tracks.length > 0) {
+        if (!(data.locks.global.enabled && !data.locks.global.unlocked)) {
           const validIds = new Set(data.tracks.map((t) => t.id));
           setManualQueue((prev) => prev.filter((q) => validIds.has(q.id)));
           setSmartQueue((prev) => prev.filter((q) => validIds.has(q.id)));
@@ -457,9 +490,11 @@ export function App() {
           .then(notifyOtherTabs)
           .catch(() => undefined);
       } catch (err) {
+        const errName = (err as Error)?.name;
+        if (errName === 'AbortError') return;
         setIsPlaying(false);
         setIsBuffering(false);
-        if ((err as Error)?.name === 'NotAllowedError') {
+        if (errName === 'NotAllowedError') {
           addToast('Ready to play', `${track.title} — press Play`, 'info');
         } else {
           setAudioError('Tap retry to play.');
@@ -476,9 +511,10 @@ export function App() {
     (fromEnded = false) => {
       if (!currentTrack) return;
       if (fromEnded && repeat === 'one') {
+        progressReportedRef.current.delete(currentTrack.id);
         if (audioRef.current) {
           audioRef.current.currentTime = 0;
-          audioRef.current.play().catch(() => undefined);
+          audioRef.current.play().then(() => setIsPlaying(true)).catch(() => undefined);
         }
         return;
       }

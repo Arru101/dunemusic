@@ -317,19 +317,35 @@ function mapAlgorithm(row: AlgoRow | null): AlgorithmConfig {
   };
 }
 
+const CONFIG_CACHE_TTL_MS = 30_000;
+let cachedAlgo: { value: AlgorithmConfig; cachedAt: number } | null = null;
+let cachedAppSettings: { value: AppSettings; cachedAt: number } | null = null;
+
 async function getAlgorithmConfig(env: Env): Promise<AlgorithmConfig> {
+  const now = Date.now();
+  if (cachedAlgo && now - cachedAlgo.cachedAt < CONFIG_CACHE_TTL_MS) {
+    return cachedAlgo.value;
+  }
   const row = await env.DB.prepare(`SELECT * FROM algorithm_settings WHERE id = 'default'`).first<AlgoRow>();
-  return mapAlgorithm(row);
+  const value = mapAlgorithm(row);
+  cachedAlgo = { value, cachedAt: now };
+  return value;
 }
 
 async function getAppSettings(env: Env): Promise<AppSettings> {
+  const now = Date.now();
+  if (cachedAppSettings && now - cachedAppSettings.cachedAt < CONFIG_CACHE_TTL_MS) {
+    return cachedAppSettings.value;
+  }
   const row = await env.DB.prepare(
     `SELECT uploads_enabled, app_name FROM app_settings WHERE id = 'default'`
   ).first<{ uploads_enabled: number; app_name: string }>();
-  return {
+  const value = {
     uploadsEnabled: row ? row.uploads_enabled === 1 : true,
     appName: row?.app_name || 'Dune',
   };
+  cachedAppSettings = { value, cachedAt: now };
+  return value;
 }
 
 function getScopeToken(c: Context<{ Bindings: Env; Variables: AppVariables }>, scope: LockScope): string | undefined {
@@ -470,39 +486,23 @@ app.get('/api/events/stream', (c) => {
 });
 
 app.get('/api/sync/version', async (c) => {
-  const [tracksRow, locksRow, settingsRow, feedbackRow, playlistsRow, algoRow] = await Promise.all([
-    c.env.DB.prepare(`SELECT COUNT(*) as cnt, COALESCE(MAX(updated_at), 0) as max_upd FROM tracks`).first<{
-      cnt: number;
-      max_upd: number;
-    }>(),
-    c.env.DB.prepare(`SELECT COALESCE(MAX(updated_at), 0) as max_upd FROM lock_states`).first<{
-      max_upd: number;
-    }>(),
-    c.env.DB.prepare(`SELECT COALESCE(MAX(updated_at), 0) as max_upd FROM app_settings`).first<{
-      max_upd: number;
-    }>(),
-    c.env.DB.prepare(`SELECT COALESCE(MAX(created_at), 0) as max_upd FROM feedback`).first<{
-      max_upd: number;
-    }>(),
-    c.env.DB.prepare(`SELECT COALESCE(MAX(updated_at), 0) as max_upd FROM playlists`).first<{
-      max_upd: number;
-    }>(),
-    c.env.DB.prepare(`SELECT COALESCE(MAX(updated_at), 0) as max_upd FROM algorithm_settings`).first<{
-      max_upd: number;
-    }>(),
-  ]);
-  const lastUpdated = Math.max(
-    tracksRow?.max_upd ?? 0,
-    locksRow?.max_upd ?? 0,
-    settingsRow?.max_upd ?? 0,
-    feedbackRow?.max_upd ?? 0,
-    playlistsRow?.max_upd ?? 0,
-    algoRow?.max_upd ?? 0
-  );
+  const row = await c.env.DB.prepare(
+    `SELECT
+      (SELECT COUNT(*) FROM tracks) as cnt,
+      MAX(
+        COALESCE((SELECT MAX(updated_at) FROM tracks), 0),
+        COALESCE((SELECT MAX(updated_at) FROM lock_states), 0),
+        COALESCE((SELECT MAX(updated_at) FROM app_settings), 0),
+        COALESCE((SELECT MAX(created_at) FROM feedback), 0),
+        COALESCE((SELECT MAX(updated_at) FROM playlists), 0),
+        COALESCE((SELECT MAX(updated_at) FROM algorithm_settings), 0)
+      ) as last_updated`
+  ).first<{ cnt: number; last_updated: number }>();
+
   return c.json({
     version: getRealtimeVersion(),
-    trackCount: tracksRow?.cnt ?? 0,
-    lastUpdated,
+    trackCount: row?.cnt ?? 0,
+    lastUpdated: row?.last_updated ?? 0,
   });
 });
 
@@ -1010,11 +1010,7 @@ app.post('/api/favorites/:trackId', async (c) => {
   }
   bumpSync(c.env, c.executionCtx);
 
-  const updated = await c.env.DB.prepare(`SELECT favorite_count FROM tracks WHERE id = ?`)
-    .bind(trackId)
-    .first<{ favorite_count: number }>();
-
-  const favoriteCount = updated?.favorite_count ?? track.favorite_count;
+  const favoriteCount = Math.max(0, track.favorite_count + (isFavorited ? 1 : -1));
   publishRealtimeEvent('favorite:updated', { trackId, favoriteCount });
 
   return c.json({
@@ -1037,20 +1033,21 @@ app.post('/api/playlists', async (c) => {
 
   const id = `pl_${randomToken(8)}`;
   const now = Date.now();
-  await c.env.DB.prepare(
-    `INSERT INTO playlists (id, user_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`
-  )
-    .bind(id, userId, name, (body.description ?? '').trim(), now, now)
-    .run();
+  const trackIds = Array.isArray(body.trackIds)
+    ? body.trackIds.map((t) => String(t).trim()).filter(Boolean)
+    : [];
 
-  const trackIds = Array.isArray(body.trackIds) ? body.trackIds : [];
-  for (let i = 0; i < trackIds.length; i++) {
-    await c.env.DB.prepare(
-      `INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?, ?, ?, ?)`
-    )
-      .bind(id, trackIds[i], i, now)
-      .run();
-  }
+  const statements = [
+    c.env.DB.prepare(
+      `INSERT INTO playlists (id, user_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`
+    ).bind(id, userId, name, (body.description ?? '').trim(), now, now),
+    ...trackIds.map((tid, i) =>
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?, ?, ?, ?)`
+      ).bind(id, tid, i, now)
+    ),
+  ];
+  await c.env.DB.batch(statements);
 
   publishRealtimeEvent('playlist:updated', { playlistId: id });
   bumpSync(c.env, c.executionCtx);
@@ -1158,12 +1155,14 @@ app.post('/api/events/play', async (c) => {
     durationSec?: number;
   }>();
 
-  if (!body.trackId || !['play', 'progress', 'complete', 'skip'].includes(body.eventType)) {
+  if (!body.trackId || typeof body.trackId !== 'string' || !['play', 'progress', 'complete', 'skip'].includes(body.eventType)) {
     return c.json({ error: 'Invalid play event' }, 400);
   }
 
-  const listenedSec = Math.max(0, Number(body.listenedSec ?? 0));
-  const durationSec = Math.max(0, Number(body.durationSec ?? 0));
+  const rawListened = Number(body.listenedSec ?? 0);
+  const rawDuration = Number(body.durationSec ?? 0);
+  const listenedSec = Number.isFinite(rawListened) ? Math.max(0, rawListened) : 0;
+  const durationSec = Number.isFinite(rawDuration) ? Math.max(0, rawDuration) : 0;
   const ratio = durationSec > 0 ? Math.min(1, listenedSec / durationSec) : body.eventType === 'complete' ? 1 : 0;
   const now = Date.now();
   const eventId = `evt_${randomToken(8)}`;
@@ -1441,8 +1440,8 @@ app.put('/api/locks/:scope/config', async (c) => {
     .bind(enabled, passcodeHash, salt, isDefault, autoLockMinutes, pauseOnLock, now, scope)
     .run();
 
-  // If password changed or lock enabled for global, revoke all other users' sessions
-  if (body.newPasscode?.trim() || enabled === 1) {
+  // If password changed or lock was just enabled, revoke all other users' sessions
+  if (body.newPasscode?.trim() || (enabled === 1 && existing.enabled === 0)) {
     await c.env.DB.prepare(`DELETE FROM lock_sessions WHERE scope = ? AND user_id != ?`)
       .bind(scope, userId)
       .run();
@@ -1638,6 +1637,7 @@ app.patch('/api/admin/tracks/:id', async (c) => {
     )
     .run();
 
+  audioMetaCache.delete(id);
   const updated = await c.env.DB.prepare(`SELECT * FROM tracks WHERE id = ?`).bind(id).first<TrackRow>();
   publishRealtimeEvent('catalog:updated', { trackId: id });
   bumpSync(c.env, c.executionCtx);
@@ -1731,6 +1731,7 @@ app.put('/api/admin/algorithm', async (c) => {
     )
     .run();
 
+  cachedAlgo = { value: next, cachedAt: Date.now() };
   publishRealtimeEvent('catalog:updated', { algorithm: true });
   bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true, algorithm: next });
@@ -1775,6 +1776,7 @@ app.put('/api/admin/settings', async (c) => {
     .bind(uploadsEnabled ? 1 : 0, appName, now)
     .run();
 
+  cachedAppSettings = { value: { uploadsEnabled, appName }, cachedAt: now };
   publishRealtimeEvent('catalog:updated', { settings: true });
   bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true, appSettings: { uploadsEnabled, appName } });

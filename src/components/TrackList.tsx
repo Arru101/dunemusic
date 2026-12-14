@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Heart, ListPlus, Pause, Play } from 'lucide-react';
+import { FolderPlus, Heart, ListPlus, Pause, Play } from 'lucide-react';
 import type { PlaylistDTO, TrackDTO } from '../../shared/types';
 import { formatDuration } from '../lib/format';
 import { LiveWaves } from './LiveWaves';
@@ -171,36 +171,38 @@ export const TrackList = memo(function TrackList({
               </button>
 
               {onAddToPlaylist && playlists.length > 0 && (
-                <select
-                  className="hide-on-mobile"
-                  aria-label={`Add ${track.title} to playlist`}
-                  defaultValue=""
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      onAddToPlaylist(e.target.value, track.id);
-                      e.target.value = '';
-                    }
-                  }}
-                  style={{
-                    width: 26,
-                    height: 26,
-                    borderRadius: 999,
-                    border: '1px solid transparent',
-                    background: 'transparent',
-                    color: 'var(--text-secondary)',
-                    cursor: 'pointer',
-                    fontSize: '0.82rem',
-                    textAlign: 'center',
-                  }}
+                <div
+                  className="btn-icon"
+                  style={{ position: 'relative', width: 32, height: 32 }}
                   title="Add to playlist"
                 >
-                  <option value="" disabled>Add to playlist…</option>
-                  {playlists.map((pl) => (
-                    <option key={pl.id} value={pl.id}>
-                      {pl.name}
-                    </option>
-                  ))}
-                </select>
+                  <FolderPlus size={15} />
+                  <select
+                    aria-label={`Add ${track.title} to playlist`}
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        onAddToPlaylist(e.target.value, track.id);
+                        e.target.value = '';
+                      }
+                    }}
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      width: '100%',
+                      height: '100%',
+                      opacity: 0,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <option value="" disabled>Add to playlist…</option>
+                    {playlists.map((pl) => (
+                      <option key={pl.id} value={pl.id}>
+                        {pl.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               )}
 
               <button

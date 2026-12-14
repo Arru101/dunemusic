@@ -75,6 +75,9 @@ export function PlayerBar({
 }: PlayerBarProps) {
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   const isDraggingSeekRef = useRef(false);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const sheetTouchRef = useRef<{ startY: number; active: boolean }>({ startY: 0, active: false });
 
   if (!track) return null;
 
@@ -98,6 +101,16 @@ export function PlayerBar({
   const handleSeekPointerDown = (e: ReactPointerEvent<HTMLInputElement>) => {
     if (seekDisabled) return;
     isDraggingSeekRef.current = true;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if unsupported
+    }
+    setSeekDraft(pointerToTime(e));
+  };
+
+  const handleSeekPointerMove = (e: ReactPointerEvent<HTMLInputElement>) => {
+    if (!isDraggingSeekRef.current || seekDisabled) return;
     setSeekDraft(pointerToTime(e));
   };
 
@@ -273,10 +286,7 @@ export function PlayerBar({
                 value={Math.min(displayTime, Math.max(1, effectiveDuration))}
                 disabled={seekDisabled}
                 onPointerDown={handleSeekPointerDown}
-                onTouchStart={() => {
-                  isDraggingSeekRef.current = true;
-                  setSeekDraft(currentTime);
-                }}
+                onPointerMove={handleSeekPointerMove}
                 onChange={(e) => {
                   const val = Number(e.target.value);
                   if (isDraggingSeekRef.current) {
@@ -288,8 +298,6 @@ export function PlayerBar({
                 }}
                 onPointerUp={handleSeekCommit}
                 onPointerCancel={handleSeekCancel}
-                onTouchEnd={handleSeekCommit}
-                onTouchCancel={handleSeekCancel}
                 style={{ flex: 1, '--progress': `${pct}%` } as CSSProperties}
                 aria-label="Seek position"
                 aria-valuetext={seekAria}
@@ -350,7 +358,33 @@ export function PlayerBar({
       {/* Expandable Full-Screen Minimal Wave Player */}
       {expanded && (
         <div
+          ref={sheetRef}
           className="animate-enter expanded-player-sheet"
+          onTouchStart={(e) => {
+            if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+            if (sheetRef.current && sheetRef.current.scrollTop <= 0) {
+              sheetTouchRef.current = { startY: e.touches[0].clientY, active: true };
+            }
+          }}
+          onTouchMove={(e) => {
+            if (!sheetTouchRef.current.active) return;
+            const dy = e.touches[0].clientY - sheetTouchRef.current.startY;
+            if (dy > 0) setSheetDragY(Math.min(220, dy));
+          }}
+          onTouchEnd={() => {
+            if (!sheetTouchRef.current.active) return;
+            sheetTouchRef.current.active = false;
+            if (sheetDragY > 90) {
+              setSheetDragY(0);
+              onToggleExpanded(false);
+            } else {
+              setSheetDragY(0);
+            }
+          }}
+          onTouchCancel={() => {
+            sheetTouchRef.current.active = false;
+            setSheetDragY(0);
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -362,6 +396,8 @@ export function PlayerBar({
             padding: 'calc(16px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom))',
             overflowY: 'auto',
             overscrollBehavior: 'contain',
+            transform: sheetDragY > 0 ? `translateY(${sheetDragY}px)` : undefined,
+            transition: sheetDragY > 0 ? 'none' : 'transform 220ms var(--ease-dune)',
           }}
         >
           <div className="expanded-player-drag-hint" aria-hidden="true" />
@@ -399,12 +435,12 @@ export function PlayerBar({
               flex: 1,
               maxWidth: 500,
               width: '100%',
-              margin: '24px auto 0',
+              margin: 'clamp(10px, 3dvh, 24px) auto 0',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 26,
+              gap: 'clamp(14px, 3dvh, 26px)',
             }}
           >
             {/* Live Spectrum Visualizer Card */}
@@ -479,10 +515,7 @@ export function PlayerBar({
                 value={Math.min(displayTime, Math.max(1, effectiveDuration))}
                 disabled={seekDisabled}
                 onPointerDown={handleSeekPointerDown}
-                onTouchStart={() => {
-                  isDraggingSeekRef.current = true;
-                  setSeekDraft(currentTime);
-                }}
+                onPointerMove={handleSeekPointerMove}
                 onChange={(e) => {
                   const val = Number(e.target.value);
                   if (isDraggingSeekRef.current) {
@@ -494,8 +527,6 @@ export function PlayerBar({
                 }}
                 onPointerUp={handleSeekCommit}
                 onPointerCancel={handleSeekCancel}
-                onTouchEnd={handleSeekCommit}
-                onTouchCancel={handleSeekCancel}
                 style={{ width: '100%', '--progress': `${pct}%` } as CSSProperties}
                 aria-label="Seek position"
                 aria-valuetext={seekAria}
