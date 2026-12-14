@@ -33,6 +33,7 @@ import { RecentPlayedCds } from './components/RecentPlayedCds';
 
 const BOOT_CACHE_KEY = 'dune_boot_cache_v1';
 const RECENT_PLAYED_KEY = 'dune_recent_played_v1';
+const PLAYBACK_STATE_KEY = 'dune_playback_state_v1';
 
 type ViewTab = 'discover' | 'favorites' | 'playlists' | 'dashboard';
 
@@ -139,6 +140,11 @@ export function App() {
   const lastTimeUpdateRef = useRef<number>(-1);
   // Track whether we pushed a history entry for the expanded player
   const expandedHistoryRef = useRef(false);
+  const restoredPlaybackRef = useRef(false);
+  const pendingRestoreSeekRef = useRef<number | null>(null);
+  const lastSavedPlaybackTimeRef = useRef<number>(-1);
+  const currentTrackRef = useRef<TrackDTO | null>(null);
+  const isPlayingRef = useRef(false);
 
   const broadcastRef = useRef<BroadcastChannel | null>(null);
   const lastSyncRef = useRef<{ version: number; trackCount: number; lastUpdated: number }>({
@@ -146,6 +152,78 @@ export function App() {
     trackCount: 0,
     lastUpdated: 0,
   });
+
+  const savePlaybackState = useCallback((trackId: string, time: number, playing: boolean) => {
+    try {
+      localStorage.setItem(
+        PLAYBACK_STATE_KEY,
+        JSON.stringify({
+          trackId,
+          time: Number.isFinite(time) && time > 0 ? Number(time.toFixed(2)) : 0,
+          wasPlaying: playing,
+          updatedAt: Date.now(),
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const restorePlaybackFromCatalog = useCallback((catalog: TrackDTO[]) => {
+    if (restoredPlaybackRef.current || currentTrackRef.current || catalog.length === 0) return;
+    try {
+      const raw = localStorage.getItem(PLAYBACK_STATE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { trackId?: string; time?: number; wasPlaying?: boolean };
+      if (!saved?.trackId) return;
+      const match = catalog.find((t) => t.id === saved.trackId);
+      if (!match) return;
+
+      restoredPlaybackRef.current = true;
+      const savedTime = Number.isFinite(saved.time) && (saved.time ?? 0) > 0 ? Number(saved.time) : 0;
+      const dur = match.durationSec || 0;
+      const clampedTime = dur > 0 ? Math.min(savedTime, Math.max(0, dur - 0.25)) : savedTime;
+
+      setCurrentTrack(match);
+      setDuration(dur);
+      setCurrentTime(clampedTime);
+      pendingRestoreSeekRef.current = clampedTime;
+
+      const audio = audioRef.current;
+      if (audio) {
+        audio.src = match.audioUrl;
+        if (saved.wasPlaying) {
+          audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+        }
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+  }, []);
+
+  useEffect(() => {
+    currentTrackRef.current = currentTrack;
+  }, [currentTrack]);
+
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  useEffect(() => {
+    const flushPlayback = () => {
+      const tr = currentTrackRef.current;
+      const audio = audioRef.current;
+      if (tr && audio) {
+        savePlaybackState(tr.id, audio.currentTime || 0, !audio.paused);
+      }
+    };
+    window.addEventListener('pagehide', flushPlayback);
+    window.addEventListener('beforeunload', flushPlayback);
+    return () => {
+      window.removeEventListener('pagehide', flushPlayback);
+      window.removeEventListener('beforeunload', flushPlayback);
+    };
+  }, [savePlaybackState]);
 
   const addToast = useCallback((title: string, message?: string, tone: 'success' | 'error' | 'info' = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -278,6 +356,7 @@ export function App() {
         }
 
         if (!(data.locks.global.enabled && !data.locks.global.unlocked)) {
+          restorePlaybackFromCatalog(data.tracks);
           const validIds = new Set(data.tracks.map((t) => t.id));
           const trackMap = new Map(data.tracks.map((t) => [t.id, t]));
           setManualQueue((prev) => prev.filter((q) => validIds.has(q.id)));
@@ -345,6 +424,7 @@ export function App() {
           }
           setLoading(false);
           hydrated = true;
+          restorePlaybackFromCatalog(cached.tracks);
         }
       }
     } catch {
@@ -508,9 +588,13 @@ export function App() {
 
       setAudioError(null);
       setIsBuffering(true);
+      restoredPlaybackRef.current = true;
+      pendingRestoreSeekRef.current = null;
+      lastSavedPlaybackTimeRef.current = -1;
       setCurrentTrack(track);
       setCurrentTime(0);
       setDuration(track.durationSec || 0);
+      savePlaybackState(track.id, 0, true);
       lastTimeUpdateRef.current = -1;
       if (timeUpdateRafRef.current) {
         window.cancelAnimationFrame(timeUpdateRafRef.current);
@@ -968,10 +1052,24 @@ export function App() {
         onPlaying={() => {
           setIsBuffering(false);
           setIsPlaying(true);
+          if (currentTrack) savePlaybackState(currentTrack.id, audioRef.current?.currentTime ?? currentTime, true);
         }}
-        onPause={() => setIsPlaying(false)}
+        onPause={() => {
+          setIsPlaying(false);
+          if (currentTrack) savePlaybackState(currentTrack.id, audioRef.current?.currentTime ?? currentTime, false);
+        }}
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
+          if (pendingRestoreSeekRef.current !== null) {
+            const target = Number.isFinite(d) && d > 0
+              ? Math.min(pendingRestoreSeekRef.current, Math.max(0, d - 0.25))
+              : pendingRestoreSeekRef.current;
+            pendingRestoreSeekRef.current = null;
+            if (target > 0) {
+              e.currentTarget.currentTime = target;
+              setCurrentTime(target);
+            }
+          }
           if (Number.isFinite(d) && d > 0) {
             setDuration(d);
             if (currentTrack && currentTrack.durationSec <= 0) {
@@ -1006,6 +1104,10 @@ export function App() {
             if (Math.abs(snapped - lastTimeUpdateRef.current) >= 0.1) {
               lastTimeUpdateRef.current = snapped;
               setCurrentTime(cur);
+            }
+            if (currentTrack && Math.abs(cur - lastSavedPlaybackTimeRef.current) >= 1) {
+              lastSavedPlaybackTimeRef.current = cur;
+              savePlaybackState(currentTrack.id, cur, !audioRef.current?.paused);
             }
             if (currentTrack && dur > 3 && cur / dur >= 0.6 && !progressReportedRef.current.has(currentTrack.id)) {
               progressReportedRef.current.add(currentTrack.id);
@@ -1594,6 +1696,7 @@ export function App() {
           if (audioRef.current) {
             audioRef.current.currentTime = time;
             setCurrentTime(time);
+            if (currentTrack) savePlaybackState(currentTrack.id, time, !audioRef.current.paused);
           }
         }}
         onPrev={handlePrev}
