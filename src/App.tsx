@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { AppSettings, BootstrapResponse, LockPublicState, PlaylistDTO, R2OpCounters, RepeatMode, TrackDTO } from '../shared/types';
 import { api } from './lib/api';
+import { downloadTrackForOffline, getCachedOfflineTrackUrls, resolveOfflineAudioSrc } from './lib/download';
 import { ToastContainer, type ToastItem } from './components/ToastContainer';
 import { GlobalLockOverlay, GlobalLockSettingsModal } from './components/LockScreens';
 import { DuneLogo } from './components/DuneLogo';
@@ -133,6 +134,9 @@ export function App() {
   const [smartQueue, setSmartQueue] = useState<TrackDTO[]>([]);
   const [loadingSmart, setLoadingSmart] = useState(false);
   const [playHistory, setPlayHistory] = useState<TrackDTO[]>([]);
+  const [downloadingIds, setDownloadingIds] = useState<Set<string>>(new Set());
+  const [downloadedUrls, setDownloadedUrls] = useState<Set<string>>(new Set());
+  const offlineBlobRevokeRef = useRef<(() => void) | null>(null);
   const progressReportedRef = useRef<Set<string>>(new Set());
   const durationSyncedRef = useRef<Set<string>>(new Set());
   // Throttle onTimeUpdate to one React state update per animation frame
@@ -229,6 +233,35 @@ export function App() {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setToasts((prev) => [...prev.slice(-3), { id, title, message, tone }]);
   }, []);
+
+  useEffect(() => {
+    getCachedOfflineTrackUrls().then(setDownloadedUrls).catch(() => undefined);
+    return () => {
+      offlineBlobRevokeRef.current?.();
+      offlineBlobRevokeRef.current = null;
+    };
+  }, []);
+
+  const handleDownloadTrack = useCallback(
+    async (track: TrackDTO) => {
+      if (downloadingIds.has(track.id)) return;
+      setDownloadingIds((prev) => new Set(prev).add(track.id));
+      try {
+        await downloadTrackForOffline(track);
+        setDownloadedUrls((prev) => new Set(prev).add(track.audioUrl));
+        addToast('Downloaded', `${track.title} — saved for offline`, 'success');
+      } catch (err) {
+        addToast('Download failed', (err as Error).message, 'error');
+      } finally {
+        setDownloadingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(track.id);
+          return next;
+        });
+      }
+    },
+    [addToast, downloadingIds]
+  );
 
   const ensureAudioAnalyser = useCallback(async () => {
     const audio = audioRef.current;
@@ -601,7 +634,11 @@ export function App() {
         timeUpdateRafRef.current = 0;
       }
 
-      audio.src = track.audioUrl;
+      offlineBlobRevokeRef.current?.();
+      offlineBlobRevokeRef.current = null;
+      const resolved = await resolveOfflineAudioSrc(track.audioUrl);
+      offlineBlobRevokeRef.current = resolved.revoke ?? null;
+      audio.src = resolved.src;
       try {
         await audio.play();
         setIsPlaying(true);
@@ -1453,6 +1490,9 @@ export function App() {
                       onToggleFavorite={handleToggleFavorite}
                       onQueueNext={handleQueueNext}
                       onAddToPlaylist={handleAddToPlaylist}
+                      onDownload={handleDownloadTrack}
+                      downloadingIds={downloadingIds}
+                      downloadedUrls={downloadedUrls}
                     />
                   )}
                 </section>
@@ -1498,6 +1538,9 @@ export function App() {
                     onToggleFavorite={handleToggleFavorite}
                     onQueueNext={handleQueueNext}
                     onAddToPlaylist={handleAddToPlaylist}
+                    onDownload={handleDownloadTrack}
+                    downloadingIds={downloadingIds}
+                    downloadedUrls={downloadedUrls}
                   />
                 )}
               </div>
@@ -1586,6 +1629,9 @@ export function App() {
                               onPlay={(tr) => playTrack(tr)}
                               onToggleFavorite={handleToggleFavorite}
                               onQueueNext={handleQueueNext}
+                              onDownload={handleDownloadTrack}
+                              downloadingIds={downloadingIds}
+                              downloadedUrls={downloadedUrls}
                               extraAction={(t) => ({
                                 label: 'Remove',
                                 onClick: async () => {
@@ -1714,6 +1760,9 @@ export function App() {
         onToggleQueue={() => setQueueOpen((o) => !o)}
         onToggleExpanded={setPlayerExpanded}
         onRetryAudio={() => currentTrack && playTrack(currentTrack, false)}
+        onDownload={handleDownloadTrack}
+        isDownloading={currentTrack ? downloadingIds.has(currentTrack.id) : false}
+        isDownloaded={currentTrack ? downloadedUrls.has(currentTrack.audioUrl) : false}
       />
 
       <QueueDrawer

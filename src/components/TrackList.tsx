@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { FolderPlus, Heart, ListPlus, Pause, Play } from 'lucide-react';
+import { Check, Download, FolderPlus, Heart, ListPlus, Loader2, Pause, Play } from 'lucide-react';
 import type { PlaylistDTO, TrackDTO } from '../../shared/types';
 import { formatDuration } from '../lib/format';
 import { LiveWaves } from './LiveWaves';
@@ -15,6 +15,9 @@ interface TrackListProps {
   onToggleFavorite: (track: TrackDTO) => void;
   onQueueNext: (track: TrackDTO) => void;
   onAddToPlaylist?: (playlistId: string, trackId: string) => void;
+  onDownload?: (track: TrackDTO) => void;
+  downloadingIds?: Set<string>;
+  downloadedUrls?: Set<string>;
   extraAction?: (track: TrackDTO) => { label: string; onClick: () => void } | null;
 }
 
@@ -29,6 +32,9 @@ export const TrackList = memo(function TrackList({
   onToggleFavorite,
   onQueueNext,
   onAddToPlaylist,
+  onDownload,
+  downloadingIds,
+  downloadedUrls,
   extraAction,
 }: TrackListProps) {
   return (
@@ -158,6 +164,34 @@ export const TrackList = memo(function TrackList({
               >
                 {formatDuration(track.durationSec)}
               </span>
+
+              {onDownload && (() => {
+                const isSaving = downloadingIds?.has(track.id);
+                const isSaved = downloadedUrls?.has(track.audioUrl);
+                return (
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{
+                      width: 32,
+                      height: 32,
+                      color: isSaved ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                    }}
+                    onClick={() => onDownload(track)}
+                    disabled={isSaving}
+                    title={isSaved ? 'Saved offline — click to re-download' : 'Download for offline'}
+                    aria-label={`Download ${track.title}`}
+                  >
+                    {isSaving ? (
+                      <Loader2 size={14} className="spin-icon" />
+                    ) : isSaved ? (
+                      <Check size={15} />
+                    ) : (
+                      <Download size={15} />
+                    )}
+                  </button>
+                );
+              })()}
 
               <button
                 type="button"

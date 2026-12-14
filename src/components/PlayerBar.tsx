@@ -1,6 +1,8 @@
 import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import {
+  Check,
   ChevronDown,
+  Download,
   Heart,
   ListMusic,
   Loader2,
@@ -45,6 +47,9 @@ interface PlayerBarProps {
   onToggleQueue: () => void;
   onToggleExpanded: (open: boolean) => void;
   onRetryAudio: () => void;
+  onDownload?: (track: TrackDTO) => void;
+  isDownloading?: boolean;
+  isDownloaded?: boolean;
 }
 
 export function PlayerBar({
@@ -72,6 +77,9 @@ export function PlayerBar({
   onToggleQueue,
   onToggleExpanded,
   onRetryAudio,
+  onDownload,
+  isDownloading = false,
+  isDownloaded = false,
 }: PlayerBarProps) {
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   const isDraggingSeekRef = useRef(false);
@@ -337,6 +345,25 @@ export function PlayerBar({
               aria-label="Volume"
               aria-valuetext={`${Math.round((muted ? 0 : volume) * 100)} percent`}
             />
+            {onDownload && (
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={() => onDownload(track)}
+                disabled={isDownloading}
+                aria-label={isDownloaded ? 'Re-download track' : 'Download for offline'}
+                title={isDownloaded ? 'Saved offline' : 'Download'}
+                style={{ color: isDownloaded ? 'var(--accent-primary)' : undefined }}
+              >
+                {isDownloading ? (
+                  <Loader2 size={15} className="spin-icon" />
+                ) : isDownloaded ? (
+                  <Check size={16} />
+                ) : (
+                  <Download size={16} />
+                )}
+              </button>
+            )}
             <button
               type="button"
               className="btn-icon"
@@ -486,20 +513,46 @@ export function PlayerBar({
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="btn-icon"
-                style={{
-                  width: 44,
-                  height: 44,
-                  color: track.isFavorited ? 'var(--accent-primary)' : 'var(--text-secondary)',
-                  background: 'var(--bg-surface-elevated)',
-                }}
-                onClick={() => onToggleFavorite(track)}
-                aria-label="Favorite track"
-              >
-                <Heart size={21} fill={track.isFavorited ? 'currentColor' : 'none'} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                {onDownload && (
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{
+                      width: 44,
+                      height: 44,
+                      color: isDownloaded ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                      background: 'var(--bg-surface-elevated)',
+                    }}
+                    onClick={() => onDownload(track)}
+                    disabled={isDownloading}
+                    aria-label={isDownloaded ? 'Saved offline — click to re-download' : 'Download for offline'}
+                    title={isDownloaded ? 'Saved offline' : 'Download'}
+                  >
+                    {isDownloading ? (
+                      <Loader2 size={19} className="spin-icon" />
+                    ) : isDownloaded ? (
+                      <Check size={20} />
+                    ) : (
+                      <Download size={20} />
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-icon"
+                  style={{
+                    width: 44,
+                    height: 44,
+                    color: track.isFavorited ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                    background: 'var(--bg-surface-elevated)',
+                  }}
+                  onClick={() => onToggleFavorite(track)}
+                  aria-label="Favorite track"
+                >
+                  <Heart size={21} fill={track.isFavorited ? 'currentColor' : 'none'} />
+                </button>
+              </div>
             </div>
 
             <div style={{ width: '100%' }}>

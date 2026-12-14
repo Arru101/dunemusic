@@ -888,6 +888,13 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
     ETag: etag,
   };
 
+  if (c.req.query('download') === '1') {
+    const rawName = (c.req.query('name') || track.audio_key.split('/').pop() || `${id}.mp3`)
+      .replace(/["\\\r\n]/g, '')
+      .trim();
+    baseHeaders['Content-Disposition'] = `attachment; filename="${rawName || 'dune-track.mp3'}"`;
+  }
+
   if (!rangeHeader && c.req.header('If-None-Match') === etag) {
     return new Response(null, { status: 304, headers: baseHeaders });
   }
