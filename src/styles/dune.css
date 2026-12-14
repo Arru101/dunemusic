@@ -3832,3 +3832,72 @@ body {
     transition: none !important;
   }
 }
+
+
+/* ─── Premium Mini-Player-Grid Animation & Motion Layer ───────────────────── */
+.mini-player {
+  animation: miniBarEnter 380ms var(--ease-dune) both;
+}
+
+@keyframes miniBarEnter {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mini-player-grid > * {
+  transition: transform 280ms var(--ease-dune), opacity 240ms ease;
+}
+
+.mini-player.is-playing .mini-wave-badge {
+  animation: waveBadgeBreathe 3.2s ease-in-out infinite;
+}
+
+@keyframes waveBadgeBreathe {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 14px -4px rgba(184, 93, 40, 0.28);
+  }
+  50% {
+    transform: scale(1.035);
+    box-shadow: 0 0 22px -2px rgba(212, 138, 78, 0.48);
+  }
+}
+
+.mini-player.is-playing .mini-progress-head {
+  animation: progressHeadPulse 2s ease-in-out infinite;
+}
+
+@keyframes progressHeadPulse {
+  0%, 100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.35);
+    opacity: 1;
+  }
+}
+
+.mini-player .dune-range::-webkit-slider-thumb {
+  transition: transform 180ms var(--ease-dune), box-shadow 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mini-player .dune-range:hover::-webkit-slider-thumb {
+    transform: scale(1.18);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-player,
+  .mini-player.is-playing .mini-wave-badge,
+  .mini-player.is-playing .mini-progress-head {
+    animation: none !important;
+  }
+}
