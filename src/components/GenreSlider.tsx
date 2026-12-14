@@ -88,15 +88,6 @@ export const GenreSlider = memo(function GenreSlider({ categories, selected, onS
     setIsDragging(false);
   };
 
-  const maskClass =
-    canScrollLeft && canScrollRight
-      ? 'is-masked-both'
-      : canScrollLeft
-        ? 'is-masked-left'
-        : canScrollRight
-          ? 'is-masked-right'
-          : '';
-
   return (
     <div className="genre-slider-shell" role="region" aria-label="Music categories">
       {canScrollLeft && (
@@ -112,7 +103,7 @@ export const GenreSlider = memo(function GenreSlider({ categories, selected, onS
 
       <div
         ref={trackRef}
-        className={`genre-slider-track ${maskClass}${isDragging ? ' is-dragging' : ''}`}
+        className={`genre-slider-track${isDragging ? ' is-dragging' : ''}`}
         onScroll={updateEdgeState}
         onWheel={handleWheel}
         onPointerDown={handlePointerDown}
