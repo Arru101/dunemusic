@@ -3214,3 +3214,140 @@ body {
     animation: none !important;
   }
 }
+
+
+/* ─── Premium Polish v3 ────────────────────────────────────────────────────── */
+.recent-cd-stage {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.recent-cd-halo {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--cd-accent, #D48A4E) 38%, transparent) 0%, transparent 72%);
+  animation: cdHaloPulse 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes cdHaloPulse {
+  0%, 100% { transform: scale(0.96); opacity: 0.7; }
+  50%      { transform: scale(1.1); opacity: 1; }
+}
+
+.recent-cd-clamp {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(255, 250, 243, 0.14);
+  pointer-events: none;
+}
+
+.recent-cd-live-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent-primary);
+}
+
+.recent-cd-live-tag::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  box-shadow: 0 0 6px var(--accent-primary);
+}
+
+.recent-cd-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    var(--shadow-soft);
+}
+
+[data-theme='dark'] .recent-cd-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.08),
+    var(--shadow-soft);
+}
+
+.recent-cd-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 14px 30px -14px rgba(56, 36, 18, 0.22);
+}
+
+[data-theme='dark'] .recent-cd-card:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.12),
+    0 14px 32px -14px rgba(0, 0, 0, 0.72);
+}
+
+/* Active track row left accent bar & elevation */
+.list-player-row {
+  position: relative;
+}
+
+.list-player-row.active-row {
+  background: var(--accent-soft);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+[data-theme='dark'] .list-player-row.active-row {
+  box-shadow: inset 0 1px 0 rgba(229, 184, 135, 0.09);
+}
+
+.list-player-row.active-row::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent-primary);
+}
+
+/* Expanded player genre/mood pills */
+.expanded-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+}
+
+.expanded-meta-pill.is-subtle {
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+  .recent-cd-stage {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recent-cd-halo {
+    animation: none !important;
+  }
+}

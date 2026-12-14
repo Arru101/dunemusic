@@ -36,28 +36,39 @@ export const RecentPlayedCds = memo(function RecentPlayedCds({
             <button
               key={track.id}
               type="button"
-              className={`recent-cd-card surface-card ${isCurrent ? 'is-active' : ''}`}
+              className={`recent-cd-card surface-card ${isCurrent ? 'is-active' : ''} ${spinning ? 'is-playing' : ''}`}
               onClick={() => onPlay(track)}
               aria-label={`${spinning ? 'Pause' : 'Play'} ${track.title} by ${track.artist}`}
             >
-              <span
-                className={`recent-cd-disc ${spinning ? 'is-spinning' : ''}`}
-                style={{ '--cd-accent': accent } as CSSProperties}
-                aria-hidden="true"
-              >
-                <span className="recent-cd-grooves" />
-                <span className="recent-cd-sheen" />
-                <span className="recent-cd-spindle">
-                  <span className="recent-cd-hole" />
+              <span className="recent-cd-stage" aria-hidden="true">
+                {spinning && <span className="recent-cd-halo" style={{ '--cd-accent': accent } as CSSProperties} />}
+                <span
+                  className={`recent-cd-disc ${spinning ? 'is-spinning' : ''}`}
+                  style={{ '--cd-accent': accent } as CSSProperties}
+                >
+                  <span className="recent-cd-grooves" />
+                  <span className="recent-cd-sheen" />
+                  <span className="recent-cd-clamp" />
+                  <span className="recent-cd-spindle">
+                    <span className="recent-cd-hole" />
+                  </span>
                 </span>
                 <span className="recent-cd-badge">
-                  {spinning ? <Pause size={10} /> : <Play size={10} style={{ marginLeft: 1 }} />}
+                  {spinning ? <Pause size={9} /> : <Play size={9} style={{ marginLeft: 1 }} />}
                 </span>
               </span>
 
               <span className="recent-cd-meta">
-                <span className="recent-cd-title">{track.title}</span>
-                <span className="recent-cd-artist">{track.artist}</span>
+                <span className="recent-cd-title-row">
+                  <span className="recent-cd-title">{track.title}</span>
+                </span>
+                <span className="recent-cd-artist">
+                  {spinning ? (
+                    <span className="recent-cd-live-tag">Playing</span>
+                  ) : (
+                    track.artist
+                  )}
+                </span>
               </span>
             </button>
           );

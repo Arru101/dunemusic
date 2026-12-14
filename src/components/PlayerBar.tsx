@@ -483,10 +483,14 @@ export function PlayerBar({
 
             <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <div style={{ minWidth: 0 }}>
-                <h2 className="font-display" style={{ margin: 0, fontSize: '1.65rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+                  <span className="expanded-meta-pill">{track.genre}</span>
+                  {track.mood && <span className="expanded-meta-pill is-subtle">{track.mood}</span>}
+                </div>
+                <h2 className="font-display" style={{ margin: 0, fontSize: 'clamp(1.35rem, 4vw, 1.65rem)', lineHeight: 1.15 }}>
                   {track.title}
                 </h2>
-                <div style={{ color: 'var(--text-secondary)', marginTop: 4 }}>{track.artist}</div>
+                <div style={{ color: 'var(--text-secondary)', marginTop: 4, fontSize: '0.94rem' }}>{track.artist}</div>
               </div>
 
               <button
