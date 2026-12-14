@@ -1802,8 +1802,7 @@ input[type='range'].dune-range::-moz-range-thumb {
 
   /* Smooth momentum scrolling for scrollable surfaces */
   .content-container,
-  .modal-sheet,
-  .genre-slider-track {
+  .modal-sheet {
     -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
   }
@@ -3392,4 +3391,177 @@ body {
   box-shadow:
     inset 0 1px 0 rgba(255, 244, 230, 0.12),
     0 8px 22px -6px rgba(0, 0, 0, 0.7);
+}
+
+
+/* ─── Final App-Wide Polish: Borderless Glass, Invisible Scrollbar, Mini-Player Motion ─── */
+
+/* 1. Invisible scrollbar on genre-slider-track across all devices & browsers */
+.genre-slider-track {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.genre-slider-track::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* 2. Borderless, floating glass Recently Played CD cards */
+.recent-cd-card {
+  border: none !important;
+  background: rgba(255, 250, 243, 0.54);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.62),
+    0 8px 24px -12px rgba(56, 36, 18, 0.14);
+  transition:
+    transform 260ms var(--ease-dune),
+    box-shadow 260ms var(--ease-dune),
+    background-color 240ms var(--ease-dune);
+}
+
+[data-theme='dark'] .recent-cd-card {
+  background: rgba(36, 29, 24, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.09),
+    0 10px 26px -12px rgba(0, 0, 0, 0.55);
+}
+
+.recent-cd-card:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 250, 243, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    0 14px 30px -12px rgba(56, 36, 18, 0.2);
+}
+
+[data-theme='dark'] .recent-cd-card:hover {
+  background: rgba(44, 35, 29, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.13),
+    0 14px 32px -12px rgba(0, 0, 0, 0.68);
+}
+
+.recent-cd-card.is-active {
+  border: none !important;
+  background: rgba(255, 248, 238, 0.86);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 14px 32px -12px rgba(184, 93, 40, 0.26);
+}
+
+[data-theme='dark'] .recent-cd-card.is-active {
+  background: rgba(48, 37, 29, 0.86);
+  box-shadow:
+    inset 0 1px 0 rgba(229, 184, 135, 0.18),
+    0 14px 34px -12px rgba(0, 0, 0, 0.72);
+}
+
+/* 3. Mini-Player: borderless glass, minimal motion & tactile feel */
+.mini-player {
+  border: none !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.68),
+    0 18px 44px -14px rgba(45, 28, 14, 0.22);
+  transition:
+    transform 320ms var(--ease-dune),
+    box-shadow 320ms var(--ease-dune),
+    background-color 260ms var(--ease-dune);
+}
+
+[data-theme='dark'] .mini-player {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.1),
+    0 20px 48px -14px rgba(0, 0, 0, 0.74);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mini-player:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.76),
+      0 24px 52px -14px rgba(45, 28, 14, 0.28);
+  }
+
+  [data-theme='dark'] .mini-player:hover {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 244, 230, 0.14),
+      0 24px 54px -14px rgba(0, 0, 0, 0.82);
+  }
+}
+
+.mini-player.is-playing .mini-wave-badge {
+  box-shadow: 0 0 18px -4px rgba(184, 93, 40, 0.36);
+  transition: box-shadow 360ms var(--ease-dune), transform 220ms var(--ease-dune);
+}
+
+.mini-wave-badge:active {
+  transform: scale(0.93);
+}
+
+.mini-play-btn {
+  transition:
+    transform 180ms var(--ease-dune),
+    box-shadow 260ms var(--ease-dune),
+    background-color 200ms ease !important;
+}
+
+.mini-player.is-playing .mini-play-btn {
+  box-shadow: 0 6px 20px -4px rgba(184, 93, 40, 0.55);
+}
+
+.mini-play-btn:active {
+  transform: scale(0.91) !important;
+}
+
+.mini-skip-prev,
+.mini-skip-next,
+.mini-shuffle,
+.mini-repeat,
+.mini-fav-btn {
+  transition: transform 180ms var(--ease-dune), color 180ms ease, background-color 180ms ease;
+}
+
+.mini-skip-prev:active,
+.mini-skip-next:active,
+.mini-shuffle:active,
+.mini-repeat:active,
+.mini-fav-btn:active {
+  transform: scale(0.88);
+}
+
+.mini-progress-fill {
+  background: linear-gradient(90deg, var(--accent-warm), var(--accent-primary));
+}
+
+/* 4. Mobile bottom dock borderless specular finish */
+@media (max-width: 720px) {
+  .mobile-bottom-nav {
+    border: none !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.72),
+      0 18px 42px -12px rgba(45, 28, 14, 0.24);
+  }
+
+  [data-theme='dark'] .mobile-bottom-nav {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 244, 230, 0.1),
+      0 18px 44px -12px rgba(0, 0, 0, 0.74);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-player,
+  .recent-cd-card,
+  .mini-play-btn,
+  .mini-wave-badge {
+    transition: none !important;
+  }
+  .mini-player:hover,
+  .recent-cd-card:hover {
+    transform: none !important;
+  }
 }
