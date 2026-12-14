@@ -163,7 +163,6 @@ export function PlayerBar({
             <div
               key={track.id}
               className="mini-track-info"
-              style={{ minWidth: 0, cursor: 'pointer' }}
               onClick={() => onToggleExpanded(true)}
             >
               <div

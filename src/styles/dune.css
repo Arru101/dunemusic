@@ -4026,3 +4026,90 @@ body {
     transition: none !important;
   }
 }
+
+
+/* ─── Larger Premium CDs & Fixed-Height Mini-Track-Info ───────────────────── */
+.recent-cds-row {
+  gap: 18px;
+}
+
+.recent-cd-btn .recent-cd-stage {
+  width: 68px;
+  height: 68px;
+}
+
+.recent-cd-btn .recent-cd-disc {
+  width: 64px;
+  height: 64px;
+}
+
+.recent-cd-btn .recent-cd-clamp {
+  width: 30px;
+  height: 30px;
+}
+
+.recent-cd-btn .recent-cd-spindle {
+  width: 20px;
+  height: 20px;
+}
+
+.recent-cd-btn .recent-cd-hole {
+  width: 6px;
+  height: 6px;
+}
+
+.recent-cd-short-name {
+  max-width: 96px;
+  font-size: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .recent-cds-row {
+    gap: 16px;
+  }
+  .recent-cd-btn .recent-cd-stage {
+    width: 58px;
+    height: 58px;
+  }
+  .recent-cd-btn .recent-cd-disc {
+    width: 56px;
+    height: 56px;
+  }
+  .recent-cd-btn .recent-cd-clamp {
+    width: 26px;
+    height: 26px;
+  }
+  .recent-cd-btn .recent-cd-spindle {
+    width: 18px;
+    height: 18px;
+  }
+  .recent-cd-short-name {
+    max-width: 82px;
+    font-size: 0.71rem;
+  }
+}
+
+/* Lock mini-track-info height so track swaps never disturb upper/lower sections */
+.mini-player {
+  contain: layout style;
+}
+
+.mini-player-grid {
+  min-height: 44px;
+}
+
+.mini-track-info {
+  min-width: 0;
+  flex: 1;
+  height: 38px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.mini-track-title,
+.mini-track-artist {
+  line-height: 1.25;
+}
