@@ -160,7 +160,12 @@ export function PlayerBar({
               <LiveWaves isPlaying={isPlaying} analyser={analyser} bars={5} height={18} barWidth={3} gap={2} />
             </div>
 
-            <div style={{ minWidth: 0, cursor: 'pointer' }} onClick={() => onToggleExpanded(true)}>
+            <div
+              key={track.id}
+              className="mini-track-info"
+              style={{ minWidth: 0, cursor: 'pointer' }}
+              onClick={() => onToggleExpanded(true)}
+            >
               <div
                 className="mini-track-title"
                 style={{

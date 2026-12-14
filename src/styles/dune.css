@@ -3565,3 +3565,146 @@ body {
     transform: none !important;
   }
 }
+
+
+/* ─── Minimal Borderless CD-Only Recently Played & Mini-Player Grid Motion ─── */
+.recent-cds-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 2px 2px 4px;
+}
+
+.recent-cd-btn {
+  position: relative;
+  border: none !important;
+  background: transparent !important;
+  padding: 0;
+  margin: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 240ms var(--ease-dune), filter 240ms var(--ease-dune);
+}
+
+.recent-cd-btn .recent-cd-stage {
+  width: 54px;
+  height: 54px;
+}
+
+.recent-cd-btn .recent-cd-disc {
+  width: 52px;
+  height: 52px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .recent-cd-btn:hover {
+    transform: translateY(-3px) scale(1.05);
+  }
+}
+
+.recent-cd-btn:active {
+  transform: scale(0.93);
+}
+
+.recent-cd-btn:hover .recent-cd-badge,
+.recent-cd-btn.is-active .recent-cd-badge {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (max-width: 640px) {
+  .recent-cds-row {
+    gap: 14px;
+  }
+  .recent-cd-btn .recent-cd-stage {
+    width: 48px;
+    height: 48px;
+  }
+  .recent-cd-btn .recent-cd-disc {
+    width: 46px;
+    height: 46px;
+  }
+}
+
+/* Mini-player-grid internal motion & transitions */
+.mini-player-grid {
+  transition: gap 260ms var(--ease-dune);
+}
+
+.mini-track-info {
+  animation: miniTrackSwap 300ms var(--ease-dune) both;
+}
+
+@keyframes miniTrackSwap {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.mini-wave-badge {
+  transition:
+    transform 240ms var(--ease-dune),
+    box-shadow 320ms var(--ease-dune),
+    background-color 240ms var(--ease-dune);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mini-wave-badge:hover {
+    transform: scale(1.06);
+  }
+  .mini-play-btn:hover {
+    transform: scale(1.06);
+  }
+  .mini-skip-prev:hover {
+    transform: translateX(-2px);
+    color: var(--text-primary);
+  }
+  .mini-skip-next:hover {
+    transform: translateX(2px);
+    color: var(--text-primary);
+  }
+  .mini-shuffle:hover,
+  .mini-repeat:hover,
+  .mini-fav-btn:hover {
+    transform: scale(1.1);
+  }
+}
+
+.mini-player.is-playing .mini-play-btn {
+  animation: miniPlayGlow 2.8s ease-in-out infinite;
+}
+
+@keyframes miniPlayGlow {
+  0%, 100% {
+    box-shadow: 0 6px 18px -4px rgba(184, 93, 40, 0.45);
+  }
+  50% {
+    box-shadow: 0 8px 24px -2px rgba(212, 138, 78, 0.68);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-track-info,
+  .mini-player.is-playing .mini-play-btn {
+    animation: none !important;
+  }
+  .recent-cd-btn,
+  .mini-wave-badge,
+  .mini-play-btn,
+  .mini-skip-prev,
+  .mini-skip-next,
+  .mini-shuffle,
+  .mini-repeat,
+  .mini-fav-btn {
+    transition: none !important;
+  }
+}

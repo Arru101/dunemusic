@@ -1,5 +1,5 @@
 import { memo, type CSSProperties } from 'react';
-import { Disc3, Pause, Play } from 'lucide-react';
+import { Pause, Play } from 'lucide-react';
 import type { TrackDTO } from '../../shared/types';
 
 interface RecentPlayedCdsProps {
@@ -20,13 +20,10 @@ export const RecentPlayedCds = memo(function RecentPlayedCds({
   return (
     <section className="recent-cds-section" aria-label="Recently played">
       <div className="recent-cds-header">
-        <span className="recent-cds-label">
-          <Disc3 size={13} style={{ color: 'var(--accent-primary)' }} />
-          Recently Played
-        </span>
+        <span className="recent-cds-label">Recently Played</span>
       </div>
 
-      <div className="recent-cds-grid">
+      <div className="recent-cds-row">
         {tracks.slice(0, 3).map((track) => {
           const isCurrent = currentTrackId === track.id;
           const spinning = isCurrent && isPlaying;
@@ -36,8 +33,9 @@ export const RecentPlayedCds = memo(function RecentPlayedCds({
             <button
               key={track.id}
               type="button"
-              className={`recent-cd-card surface-card ${isCurrent ? 'is-active' : ''} ${spinning ? 'is-playing' : ''}`}
+              className={`recent-cd-btn ${isCurrent ? 'is-active' : ''} ${spinning ? 'is-playing' : ''}`}
               onClick={() => onPlay(track)}
+              title={`${track.title} — ${track.artist}`}
               aria-label={`${spinning ? 'Pause' : 'Play'} ${track.title} by ${track.artist}`}
             >
               <span className="recent-cd-stage" aria-hidden="true">
@@ -54,20 +52,7 @@ export const RecentPlayedCds = memo(function RecentPlayedCds({
                   </span>
                 </span>
                 <span className="recent-cd-badge">
-                  {spinning ? <Pause size={9} /> : <Play size={9} style={{ marginLeft: 1 }} />}
-                </span>
-              </span>
-
-              <span className="recent-cd-meta">
-                <span className="recent-cd-title-row">
-                  <span className="recent-cd-title">{track.title}</span>
-                </span>
-                <span className="recent-cd-artist">
-                  {spinning ? (
-                    <span className="recent-cd-live-tag">Playing</span>
-                  ) : (
-                    track.artist
-                  )}
+                  {spinning ? <Pause size={10} /> : <Play size={10} style={{ marginLeft: 1 }} />}
                 </span>
               </span>
             </button>
