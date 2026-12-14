@@ -4325,3 +4325,44 @@ body {
     font-size: 0.73rem;
   }
 }
+
+
+/* ─── Non-Intrusive Borderless Toast Location & Glass Pill ───────────────── */
+.toast-stack {
+  top: 74px;
+  right: 20px;
+  bottom: auto;
+  left: auto;
+  align-items: flex-end;
+  max-width: min(320px, calc(100vw - 24px));
+}
+
+.toast-card {
+  border: none !important;
+  border-radius: 999px !important;
+  padding: 8px 14px !important;
+  background: rgba(252, 248, 242, 0.86) !important;
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  box-shadow: 0 12px 28px -10px rgba(45, 28, 14, 0.22) !important;
+}
+
+[data-theme='dark'] .toast-card {
+  background: rgba(28, 22, 18, 0.88) !important;
+  box-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.72) !important;
+}
+
+.toast-rail {
+  display: none !important;
+}
+
+@media (max-width: 720px) {
+  .toast-stack {
+    top: calc(58px + env(safe-area-inset-top));
+    bottom: auto;
+    left: 12px;
+    right: 12px;
+    max-width: none;
+    align-items: center;
+  }
+}
