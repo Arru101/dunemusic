@@ -433,20 +433,7 @@ export function PlayerBar({
             </button>
           </div>
 
-          <div
-            style={{
-              position: 'relative',
-              flex: 1,
-              maxWidth: 500,
-              width: '100%',
-              margin: 'clamp(10px, 3dvh, 24px) auto 0',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 'clamp(14px, 3dvh, 26px)',
-            }}
-          >
+          <div className="expanded-player-body">
             {/* Live Spectrum Visualizer Card */}
             <div
               className="glass-strong"
@@ -485,16 +472,18 @@ export function PlayerBar({
               />
             </div>
 
-            <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+            <div className="expanded-track-row">
+              <div className="expanded-track-meta">
+                <div className="expanded-meta-pills">
                   <span className="expanded-meta-pill">{track.genre}</span>
                   {track.mood && <span className="expanded-meta-pill is-subtle">{track.mood}</span>}
                 </div>
-                <h2 className="font-display" style={{ margin: 0, fontSize: 'clamp(1.35rem, 4vw, 1.65rem)', lineHeight: 1.15 }}>
+                <h2 className="font-display expanded-track-title" title={track.title}>
                   {track.title}
                 </h2>
-                <div style={{ color: 'var(--text-secondary)', marginTop: 4, fontSize: '0.94rem' }}>{track.artist}</div>
+                <div className="expanded-track-artist" title={track.artist}>
+                  {track.artist}
+                </div>
               </div>
 
               <button

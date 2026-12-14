@@ -4113,3 +4113,64 @@ body {
 .mini-track-artist {
   line-height: 1.25;
 }
+
+
+/* ─── Expanded Player Fixed-Geometry Layout (zero vertical shift) ─────────── */
+.expanded-player-body {
+  position: relative;
+  flex: 1 1 0%;
+  max-width: 500px;
+  width: 100%;
+  margin: clamp(10px, 2.5vh, 24px) auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(14px, 2.5vh, 24px);
+}
+
+.expanded-track-row {
+  width: 100%;
+  height: 86px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.expanded-track-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.expanded-meta-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  margin-bottom: 6px;
+  overflow: hidden;
+}
+
+.expanded-track-title {
+  margin: 0;
+  font-size: clamp(1.3rem, 3.8vw, 1.6rem);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.expanded-track-artist {
+  margin-top: 4px;
+  font-size: 0.92rem;
+  line-height: 1.25;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
