@@ -644,9 +644,13 @@ export function App() {
 
       offlineBlobRevokeRef.current?.();
       offlineBlobRevokeRef.current = null;
-      const resolved = await resolveOfflineAudioSrc(track.audioUrl);
-      offlineBlobRevokeRef.current = resolved.revoke ?? null;
-      audio.src = resolved.src;
+      if (downloadedUrls.has(track.audioUrl) || !navigator.onLine) {
+        const resolved = await resolveOfflineAudioSrc(track.audioUrl);
+        offlineBlobRevokeRef.current = resolved.revoke ?? null;
+        audio.src = resolved.src;
+      } else {
+        audio.src = track.audioUrl;
+      }
       try {
         await audio.play();
         setIsPlaying(true);
@@ -678,7 +682,7 @@ export function App() {
       const recentIds = [track.id, ...playHistory.slice(0, 6).map((t) => t.id)];
       refreshSmartQueue(track.id, recentIds);
     },
-    [addToast, currentTrack, currentTime, duration, ensureAudioAnalyser, notifyOtherTabs, playHistory, refreshSmartQueue]
+    [addToast, currentTrack, currentTime, downloadedUrls, duration, ensureAudioAnalyser, notifyOtherTabs, playHistory, refreshSmartQueue]
   );
 
   const handleNext = useCallback(

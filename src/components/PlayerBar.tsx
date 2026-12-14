@@ -251,8 +251,7 @@ export function PlayerBar({
                   className="btn btn-primary mini-play-btn"
                   style={{ width: 40, height: 40, padding: 0 }}
                   onClick={onTogglePlay}
-                  disabled={isBuffering}
-                  aria-label={isBuffering ? 'Buffering' : isPlaying ? 'Pause' : 'Play'}
+                  aria-label={isBuffering ? 'Buffering — tap to pause' : isPlaying ? 'Pause' : 'Play'}
                 >
                   {isBuffering ? (
                     <Loader2 size={16} className="spin-icon" />
@@ -391,6 +390,9 @@ export function PlayerBar({
         <div
           ref={sheetRef}
           className="animate-enter expanded-player-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Now playing"
           onTouchStart={(e) => {
             if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
             if (sheetRef.current && sheetRef.current.scrollTop <= 0) {
@@ -614,8 +616,7 @@ export function PlayerBar({
                 className="btn btn-primary"
                 style={{ width: 62, height: 62, padding: 0 }}
                 onClick={onTogglePlay}
-                disabled={isBuffering}
-                aria-label={isBuffering ? 'Buffering' : isPlaying ? 'Pause' : 'Play'}
+                aria-label={isBuffering ? 'Buffering — tap to pause' : isPlaying ? 'Pause' : 'Play'}
               >
                 {isBuffering ? (
                   <Loader2 size={22} className="spin-icon" />
