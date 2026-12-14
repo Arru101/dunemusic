@@ -30,7 +30,6 @@ import { PlayerBar } from './components/PlayerBar';
 import { DashboardView } from './components/DashboardView';
 import { R2StorageBanner } from './components/R2StorageBanner';
 import { RecentPlayedCds } from './components/RecentPlayedCds';
-import { ExitConfirmModal } from './components/ExitConfirmModal';
 
 const BOOT_CACHE_KEY = 'dune_boot_cache_v1';
 const RECENT_PLAYED_KEY = 'dune_recent_played_v1';
@@ -107,7 +106,6 @@ export function App() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [lockModalOpen, setLockModalOpen] = useState(false);
-  const [exitModalOpen, setExitModalOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [playerExpanded, setPlayerExpanded] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -147,8 +145,6 @@ export function App() {
   const lastSavedPlaybackTimeRef = useRef<number>(-1);
   const currentTrackRef = useRef<TrackDTO | null>(null);
   const isPlayingRef = useRef(false);
-  const allowExitRef = useRef(false);
-  const exitGuardPushedRef = useRef(false);
 
   const broadcastRef = useRef<BroadcastChannel | null>(null);
   const lastSyncRef = useRef<{ version: number; trackCount: number; lastUpdated: number }>({
@@ -221,59 +217,12 @@ export function App() {
         savePlaybackState(tr.id, audio.currentTime || 0, !audio.paused);
       }
     };
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      flushPlayback();
-      if (!allowExitRef.current) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    };
     window.addEventListener('pagehide', flushPlayback);
-    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('beforeunload', flushPlayback);
     return () => {
       window.removeEventListener('pagehide', flushPlayback);
-      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('beforeunload', flushPlayback);
     };
-  }, [savePlaybackState]);
-
-  // Root back-button guard: show Stay / Exit popup when leaving the web app
-  useEffect(() => {
-    if (playerExpanded) return;
-    if (!exitGuardPushedRef.current && !window.history.state?.duneExitGuard) {
-      window.history.pushState({ duneExitGuard: true }, '');
-      exitGuardPushedRef.current = true;
-    }
-
-    const onPopState = () => {
-      if (allowExitRef.current) return;
-      if (expandedHistoryRef.current) return;
-      exitGuardPushedRef.current = false;
-      setExitModalOpen(true);
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [playerExpanded]);
-
-  const handleStayInApp = useCallback(() => {
-    setExitModalOpen(false);
-    if (!exitGuardPushedRef.current) {
-      window.history.pushState({ duneExitGuard: true }, '');
-      exitGuardPushedRef.current = true;
-    }
-  }, []);
-
-  const handleExitApp = useCallback(() => {
-    const tr = currentTrackRef.current;
-    const audio = audioRef.current;
-    if (tr && audio) {
-      savePlaybackState(tr.id, audio.currentTime || 0, !audio.paused);
-      audio.pause();
-    }
-    allowExitRef.current = true;
-    setIsPlaying(false);
-    setExitModalOpen(false);
-    window.close();
-    window.history.back();
   }, [savePlaybackState]);
 
   const addToast = useCallback((title: string, message?: string, tone: 'success' | 'error' | 'info' = 'info') => {
@@ -904,17 +853,13 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (globalLock.enabled && !globalLock.unlocked) return;
       if (e.key === 'Escape') {
-        if (exitModalOpen) {
-          handleStayInApp();
-          return;
-        }
         setPlayerExpanded(false);
         setQueueOpen(false);
         setLockModalOpen(false);
         setFeedbackOpen(false);
         return;
       }
-      if (uploadOpen || lockModalOpen || feedbackOpen || exitModalOpen) return;
+      if (uploadOpen || lockModalOpen || feedbackOpen) return;
 
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
@@ -955,7 +900,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentTrack, duration, exitModalOpen, feedbackOpen, globalLock.enabled, globalLock.unlocked, handleNext, handlePrev, handleStayInApp, handleToggleFavorite, lockModalOpen, playTrack, uploadOpen]);
+  }, [currentTrack, duration, feedbackOpen, globalLock.enabled, globalLock.unlocked, handleNext, handlePrev, handleToggleFavorite, lockModalOpen, playTrack, uploadOpen]);
 
   const favoriteTracks = useMemo(() => tracks.filter((t) => t.isFavorited), [tracks]);
 
@@ -1830,16 +1775,6 @@ export function App() {
           }}
           onLockNow={handleLockGlobalNow}
           onToast={addToast}
-        />
-      )}
-
-      {exitModalOpen && (
-        <ExitConfirmModal
-          track={currentTrack}
-          isPlaying={isPlaying}
-          analyser={analyser}
-          onStay={handleStayInApp}
-          onExit={handleExitApp}
         />
       )}
 
