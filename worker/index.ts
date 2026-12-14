@@ -883,6 +883,8 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
     'Content-Type': track.audio_mime || 'audio/mpeg',
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'public, max-age=31536000, immutable',
+    'Cross-Origin-Resource-Policy': 'cross-origin',
+    'Timing-Allow-Origin': '*',
     ETag: etag,
   };
 

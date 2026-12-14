@@ -21,12 +21,15 @@ export function LiveWaves({
 }: LiveWavesProps) {
   const barRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const rafRef = useRef<number>(0);
+  // Cache computed transforms — only write to DOM when value actually changes
+  const prevLevels = useRef<number[]>([]);
 
   useEffect(() => {
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    // Allocate once outside the loop
     const data = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
     let phase = 0;
 
@@ -38,12 +41,9 @@ export function LiveWaves({
       }
 
       let hasSignal = false;
-      if (data) {
+      if (data && isPlaying) {
         for (let i = 0; i < Math.min(data.length, 24); i++) {
-          if (data[i] > 2) {
-            hasSignal = true;
-            break;
-          }
+          if (data[i] > 2) { hasSignal = true; break; }
         }
       }
 
@@ -54,10 +54,8 @@ export function LiveWaves({
         let level = 0.18;
         if (isPlaying) {
           if (prefersReduced) {
-            level = 0.45 + ((i % 3) * 0.16);
+            level = 0.45 + (i % 3) * 0.16;
           } else if (hasSignal && data) {
-            // Perceptual band mapping: log-spaced bins span bass→treble instead
-            // of clustering every bar inside the first few bass bins.
             const norm = bars <= 1 ? 0 : i / (bars - 1);
             const binIndex = Math.min(
               data.length - 1,
@@ -67,7 +65,6 @@ export function LiveWaves({
             const organic = 0.14 * Math.sin(phase * 1.4 + i * 0.65);
             level = Math.min(1, Math.max(0.16, raw * 0.92 + Math.abs(organic)));
           } else {
-            // Smooth multi-harmonic live wave motion
             const centerBias =
               variant === 'spectrum'
                 ? 1 - Math.abs(i - (bars - 1) / 2) / (bars * 0.65)
@@ -80,17 +77,37 @@ export function LiveWaves({
           }
         }
 
-        el.style.transform = `scaleY(${level.toFixed(3)})`;
+        // Only write to DOM if value changed by more than 1% — avoids style recalcs
+        const prev = prevLevels.current[i] ?? -1;
+        const rounded = Math.round(level * 100) / 100;
+        if (Math.abs(rounded - prev) >= 0.01) {
+          prevLevels.current[i] = rounded;
+          el.style.transform = `scaleY(${rounded.toFixed(2)})`;
+        }
       }
 
+      // Only schedule next frame if actually playing — idle waves use CSS transition
       if (isPlaying && !prefersReduced) {
         rafRef.current = window.requestAnimationFrame(renderFrame);
       }
     };
 
-    renderFrame();
+    if (isPlaying && !prefersReduced) {
+      rafRef.current = window.requestAnimationFrame(renderFrame);
+    } else {
+      // Set idle state once, let CSS transition handle the rest
+      for (let i = 0; i < bars; i++) {
+        const el = barRefs.current[i];
+        if (el) el.style.transform = 'scaleY(0.18)';
+        prevLevels.current[i] = 0.18;
+      }
+    }
+
     return () => {
-      if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+      if (rafRef.current) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
     };
   }, [isPlaying, analyser, bars, variant]);
 
@@ -108,9 +125,7 @@ export function LiveWaves({
       {Array.from({ length: bars }).map((_, idx) => (
         <span
           key={idx}
-          ref={(node) => {
-            barRefs.current[idx] = node;
-          }}
+          ref={(node) => { barRefs.current[idx] = node; }}
           style={{
             width: barWidth,
             height: '100%',
@@ -120,9 +135,9 @@ export function LiveWaves({
                 ? 'linear-gradient(180deg, var(--accent-warm), var(--accent-primary))'
                 : 'currentColor',
             transformOrigin: variant === 'spectrum' ? 'center' : 'bottom',
-            transform: 'scaleY(0.2)',
-            transition: isPlaying ? 'transform 65ms linear' : 'transform 220ms var(--ease-dune)',
-            willChange: 'transform',
+            transform: 'scaleY(0.18)',
+            transition: isPlaying ? 'transform 55ms linear' : 'transform 300ms var(--ease-dune)',
+            willChange: isPlaying ? 'transform' : 'auto',
           }}
         />
       ))}

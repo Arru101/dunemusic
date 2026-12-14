@@ -132,6 +132,9 @@ export function App() {
   const [playHistory, setPlayHistory] = useState<TrackDTO[]>([]);
   const progressReportedRef = useRef<Set<string>>(new Set());
   const durationSyncedRef = useRef<Set<string>>(new Set());
+  // Throttle onTimeUpdate to one React state update per animation frame
+  const timeUpdateRafRef = useRef<number>(0);
+  const lastTimeUpdateRef = useRef<number>(-1);
 
   const broadcastRef = useRef<BroadcastChannel | null>(null);
   const lastSyncRef = useRef<{ version: number; trackCount: number; lastUpdated: number }>({
@@ -344,7 +347,7 @@ export function App() {
     };
 
     checkVersion();
-    const versionPoll = window.setInterval(checkVersion, 3000);
+    const versionPoll = window.setInterval(checkVersion, 5000);
 
     const onVisibility = () => {
       if (!document.hidden) triggerLiveSync();
@@ -393,7 +396,8 @@ export function App() {
     async (track: TrackDTO, recordSkipForPrevious = true) => {
       const audio = audioRef.current;
       if (!audio) return;
-      await ensureAudioAnalyser();
+      // Run analyser setup in background — never blocks play
+      ensureAudioAnalyser().catch(() => undefined);
 
       if (currentTrack?.id === track.id) {
         if (audio.paused) {
@@ -434,9 +438,13 @@ export function App() {
       setCurrentTrack(track);
       setCurrentTime(0);
       setDuration(track.durationSec || 0);
+      lastTimeUpdateRef.current = -1;
+      if (timeUpdateRafRef.current) {
+        window.cancelAnimationFrame(timeUpdateRafRef.current);
+        timeUpdateRafRef.current = 0;
+      }
 
       audio.src = track.audioUrl;
-      audio.load();
       try {
         await audio.play();
         setIsPlaying(true);
@@ -734,10 +742,8 @@ export function App() {
     if (!preloadRef.current || !candidate) return;
     if (preloadRef.current.dataset.trackId !== candidate.id) {
       preloadRef.current.dataset.trackId = candidate.id;
-      preloadRef.current.src = '';
-      preloadRef.current.load();
       preloadRef.current.src = candidate.audioUrl;
-      preloadRef.current.load();
+      // Don't call .load() — setting src triggers preloading automatically
     }
   }, [nextCandidate, currentTrack, discoverTracks]);
 
@@ -825,18 +831,27 @@ export function App() {
         onTimeUpdate={(e) => {
           const cur = e.currentTarget.currentTime;
           const dur = e.currentTarget.duration || duration;
-          setCurrentTime(cur);
-          if (currentTrack && dur > 3 && cur / dur >= 0.6 && !progressReportedRef.current.has(currentTrack.id)) {
-            progressReportedRef.current.add(currentTrack.id);
-            api
-              .recordPlayEvent({
-                trackId: currentTrack.id,
-                eventType: 'progress',
-                listenedSec: cur,
-                durationSec: dur,
-              })
-              .catch(() => undefined);
-          }
+          // Throttle: only schedule a state update if none is already pending this frame
+          if (timeUpdateRafRef.current) return;
+          timeUpdateRafRef.current = window.requestAnimationFrame(() => {
+            timeUpdateRafRef.current = 0;
+            const snapped = Math.round(cur * 10) / 10; // 0.1s precision — no visual difference
+            if (Math.abs(snapped - lastTimeUpdateRef.current) >= 0.1) {
+              lastTimeUpdateRef.current = snapped;
+              setCurrentTime(cur);
+            }
+            if (currentTrack && dur > 3 && cur / dur >= 0.6 && !progressReportedRef.current.has(currentTrack.id)) {
+              progressReportedRef.current.add(currentTrack.id);
+              api
+                .recordPlayEvent({
+                  trackId: currentTrack.id,
+                  eventType: 'progress',
+                  listenedSec: cur,
+                  durationSec: dur,
+                })
+                .catch(() => undefined);
+            }
+          });
         }}
         onEnded={() => {
           if (currentTrack) {

@@ -2684,3 +2684,140 @@ input[type='range'].dune-range {
   .mini-shuffle:hover,
   .mini-repeat:hover               { transform: none; }
 }
+
+/* --- 60fps Performance layer -------------------------------------- */
+
+/* Reduce blur on surfaces that stack — compositing budget */
+.glass-panel {
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+}
+
+.glass-strong:not(.mini-player) {
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+}
+
+.mini-player {
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+}
+
+.surface-card {
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
+}
+
+.top-header {
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+}
+
+.sidebar {
+  backdrop-filter: blur(18px) saturate(155%);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+}
+
+/* modal backdrops only blur when visible */
+.modal-backdrop {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* GPU paint containment on scrollable content */
+.content-container {
+  contain: layout style;
+}
+
+.main-area {
+  contain: layout style;
+}
+
+/* Only animate compositor-safe properties */
+.list-player-row {
+  transition: background-color 180ms var(--ease-dune), transform 160ms var(--ease-dune);
+  contain: layout style;
+}
+
+.surface-card {
+  transition: transform 220ms var(--ease-dune), box-shadow 220ms var(--ease-dune);
+}
+
+/* Promote player bar to its own layer once — no layout thrash */
+.mini-player {
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+}
+
+/* Prevent idle animations from forcing style recalcs on siblings */
+.mini-player.is-playing {
+  isolation: isolate;
+}
+
+.mini-wave-badge {
+  isolation: isolate;
+}
+
+/* Genre pills: only opacity+transform — never width/background recalc */
+.genre-pill {
+  transition: transform 160ms var(--ease-dune), opacity 140ms ease, box-shadow 180ms var(--ease-dune);
+}
+
+/* Buttons — transform only */
+.btn-primary {
+  transition: transform 160ms var(--ease-dune), box-shadow 180ms var(--ease-dune), opacity 140ms ease;
+}
+
+.btn-glass {
+  transition: transform 160ms var(--ease-dune), opacity 140ms ease;
+}
+
+.btn-icon {
+  transition: transform 160ms var(--ease-dune), opacity 140ms ease;
+}
+
+/* Nav: transform+opacity only */
+.nav-item {
+  transition: transform 160ms var(--ease-dune), background-color 160ms var(--ease-dune), opacity 140ms ease;
+}
+
+/* Progress fill: transform only (compositor path) */
+.mini-progress-fill {
+  transition: transform 160ms linear;
+  will-change: transform;
+}
+
+/* Scrub + volume: smooth on compositor */
+input[type='range'].dune-range {
+  transition: height 120ms var(--ease-dune);
+}
+
+/* Player bar float: reduce paint area */
+.mini-player.is-playing {
+  animation-duration: 6s;
+}
+
+/* Toast: transform+opacity only */
+.toast-card {
+  transition: transform 180ms var(--ease-dune), opacity 180ms ease, box-shadow 200ms var(--ease-dune);
+}
+
+/* Low-end device: strip all backdrop-filter, keep flat design */
+@media (max-width: 720px) and (max-resolution: 1.5dppx) {
+  .glass-panel,
+  .surface-card {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* Reduced motion: strip all animations and transitions */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
