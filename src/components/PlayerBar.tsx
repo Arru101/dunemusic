@@ -211,8 +211,8 @@ export function PlayerBar({
           </div>
 
           {/* Center: Controls & Scrub */}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="mini-player-center">
+            <div className="mini-player-controls">
               <button
                 type="button"
                 className="btn-icon show-on-mobile-inline"

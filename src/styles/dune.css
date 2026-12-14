@@ -3708,3 +3708,127 @@ body {
     transition: none !important;
   }
 }
+
+
+/* ─── Final App-Wide Polish: Short CD Names, Borderless btn-icon, Smooth Player Center ─── */
+
+/* 1. Recent Play: borderless CD + short song name */
+.recent-cd-btn {
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 14px;
+  padding: 2px 4px;
+}
+
+.recent-cd-short-name {
+  display: block;
+  max-width: 82px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  transition: color 200ms var(--ease-dune);
+}
+
+.recent-cd-btn:hover .recent-cd-short-name {
+  color: var(--text-primary);
+}
+
+.recent-cd-btn.is-active .recent-cd-short-name {
+  color: var(--accent-primary);
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .recent-cds-row {
+    gap: 16px;
+  }
+  .recent-cd-short-name {
+    max-width: 72px;
+    font-size: 0.69rem;
+  }
+}
+
+/* 2. Borderless btn-icon across the entire app */
+.btn-icon {
+  border: none !important;
+  box-shadow: none;
+  background: transparent;
+  transition:
+    transform 180ms var(--ease-dune),
+    background-color 200ms var(--ease-dune),
+    color 180ms var(--ease-dune),
+    opacity 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-icon:hover {
+    border: none !important;
+    background: var(--accent-soft);
+    color: var(--text-primary);
+    transform: scale(1.06);
+  }
+}
+
+.btn-icon:active {
+  transform: scale(0.91);
+}
+
+/* 3. Smooth & premium mini-player center column */
+.mini-player-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  transition: gap 220ms var(--ease-dune), transform 220ms var(--ease-dune);
+}
+
+.mini-player-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: gap 220ms var(--ease-dune);
+}
+
+.mini-seek-row {
+  transition: opacity 200ms var(--ease-dune), transform 200ms var(--ease-dune);
+}
+
+.mini-seek-row .tabular {
+  transition: color 180ms ease;
+}
+
+.mini-seek-row:hover .tabular {
+  color: var(--text-secondary) !important;
+}
+
+/* 4. Borderless header action pills & subtle app-wide glass polish */
+.header-action-btn {
+  border: none !important;
+  transition:
+    transform 180ms var(--ease-dune),
+    background-color 200ms var(--ease-dune),
+    color 180ms ease;
+}
+
+.header-action-btn:active {
+  transform: scale(0.94);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-icon,
+  .mini-player-center,
+  .mini-player-controls,
+  .mini-seek-row,
+  .header-action-btn,
+  .recent-cd-short-name {
+    transition: none !important;
+  }
+}

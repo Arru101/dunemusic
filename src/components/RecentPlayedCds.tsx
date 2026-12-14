@@ -55,6 +55,8 @@ export const RecentPlayedCds = memo(function RecentPlayedCds({
                   {spinning ? <Pause size={10} /> : <Play size={10} style={{ marginLeft: 1 }} />}
                 </span>
               </span>
+
+              <span className="recent-cd-short-name">{track.title}</span>
             </button>
           );
         })}
