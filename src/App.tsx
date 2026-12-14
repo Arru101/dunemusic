@@ -29,8 +29,10 @@ import { QueueDrawer } from './components/QueueDrawer';
 import { PlayerBar } from './components/PlayerBar';
 import { DashboardView } from './components/DashboardView';
 import { R2StorageBanner } from './components/R2StorageBanner';
+import { RecentPlayedCds } from './components/RecentPlayedCds';
 
 const BOOT_CACHE_KEY = 'dune_boot_cache_v1';
+const RECENT_PLAYED_KEY = 'dune_recent_played_v1';
 
 type ViewTab = 'discover' | 'favorites' | 'playlists' | 'dashboard';
 
@@ -277,9 +279,25 @@ export function App() {
 
         if (!(data.locks.global.enabled && !data.locks.global.unlocked)) {
           const validIds = new Set(data.tracks.map((t) => t.id));
+          const trackMap = new Map(data.tracks.map((t) => [t.id, t]));
           setManualQueue((prev) => prev.filter((q) => validIds.has(q.id)));
           setSmartQueue((prev) => prev.filter((q) => validIds.has(q.id)));
-          setPlayHistory((prev) => prev.filter((q) => validIds.has(q.id)));
+          setPlayHistory((prev) => {
+            const filtered = prev.filter((q) => validIds.has(q.id));
+            if (filtered.length > 0) return filtered;
+            try {
+              const savedIds = JSON.parse(localStorage.getItem(RECENT_PLAYED_KEY) ?? '[]');
+              if (Array.isArray(savedIds)) {
+                return savedIds
+                  .map((id) => trackMap.get(String(id)))
+                  .filter((t): t is TrackDTO => Boolean(t))
+                  .slice(0, 25);
+              }
+            } catch {
+              // ignore storage errors
+            }
+            return filtered;
+          });
         }
 
         setCurrentTrack((prev) => {
@@ -316,6 +334,15 @@ export function App() {
           if (cached.locks?.global) setGlobalLock(cached.locks.global);
           if (cached.locks?.dashboard) setDashboardLock(cached.locks.dashboard);
           if (cached.appSettings) setAppSettings(cached.appSettings);
+          try {
+            const savedIds = JSON.parse(localStorage.getItem(RECENT_PLAYED_KEY) ?? '[]');
+            if (Array.isArray(savedIds) && savedIds.length > 0) {
+              const map = new Map(cached.tracks.map((t) => [t.id, t]));
+              setPlayHistory(savedIds.map((id) => map.get(String(id))).filter((t): t is TrackDTO => Boolean(t)).slice(0, 25));
+            }
+          } catch {
+            // ignore
+          }
           setLoading(false);
           hydrated = true;
         }
@@ -458,7 +485,25 @@ export function App() {
       }
 
       if (currentTrack) {
-        setPlayHistory((prev) => [currentTrack, ...prev.filter((t) => t.id !== currentTrack.id)].slice(0, 25));
+        setPlayHistory((prev) => {
+          const next = [currentTrack, ...prev.filter((t) => t.id !== currentTrack.id)].slice(0, 25);
+          try {
+            const ids = [track.id, ...next.map((t) => t.id).filter((id) => id !== track.id)].slice(0, 25);
+            localStorage.setItem(RECENT_PLAYED_KEY, JSON.stringify(ids));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+      } else {
+        try {
+          const prevIds = JSON.parse(localStorage.getItem(RECENT_PLAYED_KEY) ?? '[]');
+          const list = Array.isArray(prevIds) ? prevIds.map(String) : [];
+          const ids = [track.id, ...list.filter((id) => id !== track.id)].slice(0, 25);
+          localStorage.setItem(RECENT_PLAYED_KEY, JSON.stringify(ids));
+        } catch {
+          // ignore
+        }
       }
 
       setAudioError(null);
@@ -804,8 +849,19 @@ export function App() {
     return merged;
   }, [genres]);
 
+  const recentPlayedTracks = useMemo(() => {
+    const list: TrackDTO[] = [];
+    if (currentTrack) list.push(currentTrack);
+    for (const t of playHistory) {
+      if (list.length >= 3) break;
+      if (!list.some((x) => x.id === t.id)) list.push(t);
+    }
+    return list;
+  }, [currentTrack, playHistory]);
+
   const discoverTracks = useMemo(() => {
-    const base = trending.length > 0 ? trending : tracks;
+    // Keep latest uploaded tracks at the top by default
+    const base = tracks.length > 0 ? tracks : trending;
     const g = selectedGenre.trim().toLowerCase();
     const q = searchQuery.trim().toLowerCase();
 
@@ -1206,6 +1262,15 @@ export function App() {
                   selected={selectedGenre}
                   onSelect={setSelectedGenre}
                 />
+
+                {!searchQuery.trim() && recentPlayedTracks.length > 0 && (
+                  <RecentPlayedCds
+                    tracks={recentPlayedTracks}
+                    currentTrackId={currentTrack?.id ?? null}
+                    isPlaying={isPlaying}
+                    onPlay={(t) => playTrack(t)}
+                  />
+                )}
 
                 <section>
                   <div className="trending-header" style={{ marginBottom: 14 }}>
