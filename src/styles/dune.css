@@ -3901,3 +3901,128 @@ body {
     animation: none !important;
   }
 }
+
+
+/* ─── Final Glassmorphism & Smoothness Touch ──────────────────────────────── */
+.glass-panel,
+.surface-card {
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.24),
+    var(--shadow-soft);
+  transition:
+    transform 260ms var(--ease-dune),
+    box-shadow 260ms var(--ease-dune),
+    background-color 240ms var(--ease-dune);
+}
+
+[data-theme='dark'] .glass-panel,
+[data-theme='dark'] .surface-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.1),
+    inset 0 0 0 1px rgba(229, 184, 135, 0.08),
+    var(--shadow-soft);
+}
+
+.glass-strong {
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.28),
+    var(--shadow-elevated);
+}
+
+[data-theme='dark'] .glass-strong {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.12),
+    inset 0 0 0 1px rgba(229, 184, 135, 0.1),
+    var(--shadow-elevated);
+}
+
+.top-header,
+.sidebar {
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+}
+
+.mobile-nav-indicator {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 4px 12px -4px rgba(184, 93, 40, 0.22);
+  transition: transform 320ms var(--ease-dune);
+}
+
+[data-theme='dark'] .mobile-nav-indicator {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.12),
+    0 4px 14px -4px rgba(0, 0, 0, 0.55);
+}
+
+.btn,
+.nav-item,
+.genre-pill,
+.list-player-row,
+.input-dune,
+.select-dune,
+.textarea-dune {
+  transition:
+    transform 220ms var(--ease-dune),
+    background-color 220ms var(--ease-dune),
+    box-shadow 240ms var(--ease-dune),
+    color 200ms var(--ease-dune),
+    border-color 200ms var(--ease-dune);
+}
+
+.input-dune:focus,
+.select-dune:focus,
+.textarea-dune:focus {
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.modal-backdrop {
+  animation: backdropFadeIn 220ms var(--ease-dune) both;
+}
+
+@keyframes backdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.modal-sheet {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.26),
+    var(--shadow-elevated);
+}
+
+[data-theme='dark'] .modal-sheet {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.12),
+    inset 0 0 0 1px rgba(229, 184, 135, 0.1),
+    var(--shadow-elevated);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop {
+    animation: none !important;
+  }
+  .glass-panel,
+  .surface-card,
+  .mobile-nav-indicator,
+  .btn,
+  .nav-item,
+  .genre-pill,
+  .list-player-row,
+  .input-dune,
+  .select-dune,
+  .textarea-dune {
+    transition: none !important;
+  }
+}
