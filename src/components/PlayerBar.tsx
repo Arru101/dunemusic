@@ -350,7 +350,7 @@ export function PlayerBar({
       {/* Expandable Full-Screen Minimal Wave Player */}
       {expanded && (
         <div
-          className="animate-enter"
+          className="animate-enter expanded-player-sheet"
           style={{
             position: 'fixed',
             inset: 0,
@@ -364,6 +364,7 @@ export function PlayerBar({
             overscrollBehavior: 'contain',
           }}
         >
+          <div className="expanded-player-drag-hint" aria-hidden="true" />
           <div
             style={{
               position: 'absolute',

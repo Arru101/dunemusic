@@ -1,0 +1,15 @@
+{
+  "name": "Dune Music",
+  "short_name": "Dune",
+  "description": "Warm sand streaming — music wherever you go",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F5EFE6",
+  "theme_color": "#B85D28",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ],
+  "categories": ["music", "entertainment"],
+  "scope": "/"
+}

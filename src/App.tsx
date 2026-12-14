@@ -135,6 +135,8 @@ export function App() {
   // Throttle onTimeUpdate to one React state update per animation frame
   const timeUpdateRafRef = useRef<number>(0);
   const lastTimeUpdateRef = useRef<number>(-1);
+  // Track whether we pushed a history entry for the expanded player
+  const expandedHistoryRef = useRef(false);
 
   const broadcastRef = useRef<BroadcastChannel | null>(null);
   const lastSyncRef = useRef<{ version: number; trackCount: number; lastUpdated: number }>({
@@ -369,6 +371,8 @@ export function App() {
     };
   }, [triggerLiveSync]);
 
+  const nextCandidate = manualQueue[0] ?? smartQueue[0] ?? null;
+
   // Smart Queue refresh
   const refreshSmartQueue = useCallback(async (anchorId: string, recentIds: string[]) => {
     if (!anchorId) return;
@@ -382,15 +386,6 @@ export function App() {
       setLoadingSmart(false);
     }
   }, []);
-
-  const nextCandidate = manualQueue[0] ?? smartQueue[0] ?? null;
-
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.volume = muted ? 0 : volume;
-    }
-    localStorage.setItem('dune_volume', String(volume));
-  }, [volume, muted]);
 
   const playTrack = useCallback(
     async (track: TrackDTO, recordSkipForPrevious = true) => {
@@ -542,6 +537,86 @@ export function App() {
       playTrack(tracks[prevIdx], false);
     }
   }, [currentTrack, playHistory, playTrack, tracks]);
+
+  // MediaSession API — lock screen and background controls
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentTrack) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: currentTrack.title,
+      artist: currentTrack.artist,
+      album: currentTrack.album || 'Dune Music',
+      artwork: [
+        { src: '/favicon.svg', sizes: '96x96', type: 'image/svg+xml' },
+      ],
+    });
+    navigator.mediaSession.setActionHandler('play', () => {
+      audioRef.current?.play().catch(() => undefined);
+      setIsPlaying(true);
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      audioRef.current?.pause();
+      setIsPlaying(false);
+    });
+    navigator.mediaSession.setActionHandler('previoustrack', () => handlePrev());
+    navigator.mediaSession.setActionHandler('nexttrack', () => handleNext(false));
+    navigator.mediaSession.setActionHandler('seekto', (details) => {
+      if (audioRef.current && details.seekTime !== undefined) {
+        audioRef.current.currentTime = details.seekTime;
+        setCurrentTime(details.seekTime);
+      }
+    });
+    navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+      if (audioRef.current) {
+        audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - (details.seekOffset ?? 10));
+      }
+    });
+    navigator.mediaSession.setActionHandler('seekforward', (details) => {
+      if (audioRef.current) {
+        audioRef.current.currentTime = Math.min(
+          audioRef.current.duration || 0,
+          audioRef.current.currentTime + (details.seekOffset ?? 10)
+        );
+      }
+    });
+    return () => {
+      try {
+        (['play','pause','previoustrack','nexttrack','seekto','seekbackward','seekforward'] as MediaSessionAction[]).forEach(
+          (a) => navigator.mediaSession.setActionHandler(a, null)
+        );
+      } catch { /* unsupported action */ }
+    };
+  }, [currentTrack, handleNext, handlePrev]);
+
+  // Keep MediaSession position state in sync
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentTrack) return;
+    try {
+      const dur = duration > 0 ? duration : currentTrack.durationSec || 0;
+      if (dur > 0) {
+        navigator.mediaSession.setPositionState({
+          duration: dur,
+          playbackRate: 1,
+          position: Math.min(currentTime, dur),
+        });
+      }
+    } catch { /* ignore */ }
+  }, [currentTime, duration, currentTrack]);
+
+  // MediaSession playback state
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    navigator.mediaSession.playbackState = isBuffering ? 'none' : isPlaying ? 'playing' : 'paused';
+  }, [isPlaying, isBuffering]);
+
+  // Auto-retry on network recovery
+  useEffect(() => {
+    if (!audioError) return;
+    const onOnlineRetry = () => {
+      if (currentTrack) { setAudioError(null); playTrack(currentTrack, false); }
+    };
+    window.addEventListener('online', onOnlineRetry);
+    return () => window.removeEventListener('online', onOnlineRetry);
+  }, [audioError, currentTrack, playTrack]);
 
   const handleToggleFavorite = useCallback(
     async (track: TrackDTO) => {
