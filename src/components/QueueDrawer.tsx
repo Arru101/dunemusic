@@ -36,14 +36,11 @@ export function QueueDrawer({
 
   return (
     <div
+      className="modal-backdrop"
       style={{
-        position: 'fixed',
-        inset: 0,
         zIndex: 60,
-        background: 'rgba(22, 18, 15, 0.28)',
-        backdropFilter: 'blur(4px)',
-        display: 'flex',
         justifyContent: 'flex-end',
+        padding: 0,
       }}
       onClick={onClose}
     >
@@ -55,7 +52,6 @@ export function QueueDrawer({
           padding: 'calc(18px + env(safe-area-inset-top)) 16px calc(108px + env(safe-area-inset-bottom))',
           overflowY: 'auto',
           overscrollBehavior: 'contain',
-          borderLeft: '1px solid var(--border-sand)',
           display: 'flex',
           flexDirection: 'column',
           gap: 18,
@@ -84,7 +80,7 @@ export function QueueDrawer({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 10,
-                borderColor: 'var(--accent-primary)',
+                background: 'var(--accent-soft)',
               }}
             >
               <div style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center' }}>
