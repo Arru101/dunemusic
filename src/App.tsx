@@ -1164,6 +1164,15 @@ export function App() {
     });
   }, [trending, tracks, selectedGenre, searchQuery]);
 
+  // Dynamic browser tab title for the active track
+  useEffect(() => {
+    if (currentTrack) {
+      document.title = `${isPlaying ? '▶ ' : ''}${currentTrack.title} — Dune Music`;
+    } else {
+      document.title = 'Dune — Music';
+    }
+  }, [currentTrack, isPlaying]);
+
   // Preload next candidate (manual -> smart -> list fallback) for zero-gap transitions
   useEffect(() => {
     const idx = currentTrack ? discoverTracks.findIndex((t) => t.id === currentTrack.id) : -1;
@@ -1171,6 +1180,7 @@ export function App() {
     const candidate = nextCandidate ?? listFallback;
     if (!preloadRef.current || !candidate) return;
     if (preloadRef.current.dataset.trackId !== candidate.id) {
+      preloadRef.current.src = '';
       preloadRef.current.dataset.trackId = candidate.id;
       preloadRef.current.src = candidate.audioUrl;
       // Don't call .load() — setting src triggers preloading automatically
@@ -1938,6 +1948,7 @@ export function App() {
         queue={manualQueue}
         smartQueue={smartQueue}
         loadingSmart={loadingSmart}
+        shuffle={shuffle}
         onClose={() => setQueueOpen(false)}
         onPlayTrack={(t) => playTrack(t)}
         onRemoveFromQueue={(idx) => setManualQueue((prev) => prev.filter((_, i) => i !== idx))}

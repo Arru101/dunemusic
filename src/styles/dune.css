@@ -4500,3 +4500,18 @@ body {
     animation: none !important;
   }
 }
+
+/* ─── Final Polish: Responsive CD Row & Focus-Visible Rings ──────────────── */
+.recent-cds-row {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.recent-cds-row::-webkit-scrollbar {
+  display: none;
+}
+.surface-card[role="button"]:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}

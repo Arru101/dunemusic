@@ -1,4 +1,4 @@
-import { Play, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
+import { Play, RefreshCw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
 import type { TrackDTO } from '../../shared/types';
 import { formatDuration } from '../lib/format';
 import { LiveWaves } from './LiveWaves';
@@ -11,6 +11,7 @@ interface QueueDrawerProps {
   queue: TrackDTO[];
   smartQueue: TrackDTO[];
   loadingSmart: boolean;
+  shuffle?: boolean;
   onClose: () => void;
   onPlayTrack: (track: TrackDTO) => void;
   onRemoveFromQueue: (index: number) => void;
@@ -26,6 +27,7 @@ export function QueueDrawer({
   queue,
   smartQueue,
   loadingSmart,
+  shuffle = false,
   onClose,
   onPlayTrack,
   onRemoveFromQueue,
@@ -167,17 +169,19 @@ export function QueueDrawer({
                 color: 'var(--accent-primary)',
               }}
             >
-              <Sparkles size={13} /> Smart Autoplay
+              {shuffle ? <Shuffle size={13} /> : <Sparkles size={13} />}
+              {shuffle ? 'Smart Shuffle' : 'Smart Autoplay'}
             </span>
             <button
               type="button"
               className="btn-icon"
               style={{ width: 28, height: 28 }}
               onClick={onRefreshSmart}
+              disabled={loadingSmart}
               title="Refresh"
               aria-label="Refresh smart queue"
             >
-              <RefreshCw size={14} />
+              <RefreshCw size={14} className={loadingSmart ? 'spin-icon' : ''} />
             </button>
           </div>
 
@@ -187,11 +191,24 @@ export function QueueDrawer({
                 <div key={n} className="skeleton-pulse" style={{ height: 48 }} />
               ))}
             </div>
+          ) : smartQueue.length === 0 ? (
+            <div
+              style={{
+                fontSize: '0.8rem',
+                color: 'var(--text-muted)',
+                padding: '12px 4px',
+                textAlign: 'center',
+              }}
+            >
+              Play a track to generate smart recommendations.
+            </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {smartQueue.map((t) => (
                 <div
                   key={t.id}
+                  role="button"
+                  tabIndex={0}
                   className="surface-card"
                   style={{
                     borderRadius: 12,
@@ -202,18 +219,28 @@ export function QueueDrawer({
                     cursor: 'pointer',
                   }}
                   onClick={() => onPlayTrack(t)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onPlayTrack(t);
+                    }
+                  }}
                 >
                   <Play size={14} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 600, fontSize: '0.86rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {t.title}
                     </div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>{t.artist}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {t.artist}
+                    </div>
                     {t.reason && (
-                      <div style={{ fontSize: '0.69rem', color: 'var(--accent-primary)', marginTop: 1 }}>{t.reason}</div>
+                      <div style={{ fontSize: '0.69rem', color: 'var(--accent-primary)', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {t.reason}
+                      </div>
                     )}
                   </div>
-                  <span className="tabular" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  <span className="tabular" style={{ fontSize: '0.74rem', color: 'var(--text-muted)', flexShrink: 0 }}>
                     {formatDuration(t.durationSec)}
                   </span>
                 </div>
