@@ -1227,10 +1227,19 @@ export function App() {
           }
           handleNext(true);
         }}
-        onError={() => {
+        onError={(e) => {
+          const mediaErr = e.currentTarget.error;
+          // MEDIA_ERR_NETWORK (2) = transient — auto-retry once after 1.5s
+          if (mediaErr?.code === 2) {
+            window.setTimeout(() => {
+              const a = audioRef.current;
+              if (a && a.src) a.load();
+            }, 1500);
+            return;
+          }
           setIsBuffering(false);
           setIsPlaying(false);
-          setAudioError('Stream error');
+          setAudioError('Stream interrupted — tap retry');
         }}
       />
       <audio ref={preloadRef} preload="auto" style={{ display: 'none' }} />

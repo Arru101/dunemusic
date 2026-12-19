@@ -898,7 +898,10 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
   }
 
   if (!rangeHeader && c.req.header('If-None-Match') === etag) {
-    return new Response(null, { status: 304, headers: baseHeaders });
+    return new Response(null, { status: 304, headers: {
+      ...baseHeaders,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    }});
   }
 
   if (c.req.method === 'HEAD') {
@@ -1501,7 +1504,40 @@ app.get('/api/admin/analytics', async (c) => {
 
   const userId = c.get('userId');
   const now = Date.now();
-  const [tracksRes, favsRes, eventsRes, recentLogRes, algo, sessionsRow, feedbackRes] = await Promise.all([
+  const weekAgo = now - 1000 * 60 * 60 * 24 * 7;
+
+  // Split into two parallel groups: cheap aggregates + heavier lists
+  const [totalsRow, sessionsRow, algo, feedbackRes, recentLogRes] = await Promise.all([
+    // Single aggregate query instead of fetching every track row
+    c.env.DB.prepare(`
+      SELECT
+        COUNT(*) as tracks,
+        SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) as published_tracks,
+        SUM(play_count) as total_plays,
+        SUM(complete_count) as total_completes,
+        SUM(favorite_count) as total_favorites,
+        SUM(audio_size) as total_storage_bytes
+      FROM tracks`
+    ).first<{
+      tracks: number; published_tracks: number; total_plays: number;
+      total_completes: number; total_favorites: number; total_storage_bytes: number;
+    }>(),
+    c.env.DB.prepare(`SELECT COUNT(*) as cnt FROM lock_sessions WHERE scope = 'global' AND expires_at > ?`)
+      .bind(now).first<{ cnt: number }>(),
+    getAlgorithmConfig(c.env),
+    c.env.DB.prepare(
+      `SELECT id, user_id, user_name, category, rating, message, context, status, created_at
+       FROM feedback ORDER BY created_at DESC LIMIT 100`
+    ).all<FeedbackRow>(),
+    c.env.DB.prepare(
+      `SELECT pe.id, pe.track_id, t.title as track_title, pe.event_type, pe.completion_ratio, pe.created_at
+       FROM play_events pe LEFT JOIN tracks t ON t.id = pe.track_id
+       ORDER BY pe.created_at DESC LIMIT 25`
+    ).all<{ id: string; track_id: string; track_title: string | null; event_type: string; completion_ratio: number; created_at: number; }>(),
+  ]);
+
+  // Fetch allTracks and events for trending in parallel, only after aggregates
+  const [tracksRes, favsRes, eventsRes] = await Promise.all([
     c.env.DB.prepare(
       `SELECT id, title, artist, album, genre, mood, tags_json, duration_sec, bpm,
               audio_key, audio_mime, audio_size, bitrate_kbps,
@@ -1512,56 +1548,25 @@ app.get('/api/admin/analytics', async (c) => {
     c.env.DB.prepare(`SELECT track_id FROM favorites WHERE user_id = ?`).bind(userId).all<{ track_id: string }>(),
     c.env.DB.prepare(
       `SELECT track_id, user_id, event_type, completion_ratio, created_at FROM play_events
-       WHERE created_at > ? ORDER BY created_at DESC LIMIT 500`
-    )
-      .bind(now - 1000 * 60 * 60 * 24 * 7)
-      .all<PlayEventRow>(),
-    c.env.DB.prepare(
-      `SELECT pe.id, pe.track_id, t.title as track_title, pe.event_type, pe.completion_ratio, pe.created_at
-       FROM play_events pe LEFT JOIN tracks t ON t.id = pe.track_id
-       ORDER BY pe.created_at DESC LIMIT 25`
-    ).all<{
-      id: string;
-      track_id: string;
-      track_title: string | null;
-      event_type: string;
-      completion_ratio: number;
-      created_at: number;
-    }>(),
-    getAlgorithmConfig(c.env),
-    c.env.DB.prepare(`SELECT COUNT(*) as cnt FROM lock_sessions WHERE scope = 'global' AND expires_at > ?`)
-      .bind(now)
-      .first<{ cnt: number }>(),
-    c.env.DB.prepare(`SELECT * FROM feedback ORDER BY created_at DESC LIMIT 100`).all<FeedbackRow>(),
+       WHERE created_at > ? ORDER BY created_at DESC LIMIT 300`
+    ).bind(weekAgo).all<PlayEventRow>(),
   ]);
 
   const favSet = new Set(favsRes.results.map((f) => f.track_id));
   const allTracks = tracksRes.results.map((r) => mapTrack(r, favSet));
 
-  const totals = allTracks.reduce(
-    (acc, t) => {
-      acc.tracks += 1;
-      if (t.status === 'published') acc.publishedTracks += 1;
-      acc.totalPlays += t.playCount;
-      acc.totalCompletes += t.completeCount;
-      acc.totalFavorites += t.favoriteCount;
-      acc.totalStorageBytes += t.audioSize;
-      return acc;
-    },
-    {
-      tracks: 0,
-      publishedTracks: 0,
-      totalPlays: 0,
-      totalCompletes: 0,
-      totalFavorites: 0,
-      totalStorageBytes: 0,
-      avgCompletionRate: 0,
-      activeGlobalSessions: sessionsRow?.cnt ?? 0,
-    }
-  );
-
-  totals.avgCompletionRate =
-    totals.totalPlays > 0 ? Number((totals.totalCompletes / totals.totalPlays).toFixed(3)) : 0;
+  const t = totalsRow!;
+  const totals = {
+    tracks: t.tracks ?? 0,
+    publishedTracks: t.published_tracks ?? 0,
+    totalPlays: t.total_plays ?? 0,
+    totalCompletes: t.total_completes ?? 0,
+    totalFavorites: t.total_favorites ?? 0,
+    totalStorageBytes: t.total_storage_bytes ?? 0,
+    avgCompletionRate: (t.total_plays ?? 0) > 0
+      ? Number(((t.total_completes ?? 0) / t.total_plays).toFixed(3)) : 0,
+    activeGlobalSessions: sessionsRow?.cnt ?? 0,
+  };
 
   const topTrending = computeTrendingFeed(
     allTracks.filter((t) => t.status === 'published'),
@@ -1571,10 +1576,8 @@ app.get('/api/admin/analytics', async (c) => {
 
   const feedback = feedbackRes.results.map(mapFeedback);
   const newCount = feedback.filter((f) => f.status === 'new').length;
-  const avgRating =
-    feedback.length > 0
-      ? Number((feedback.reduce((sum, f) => sum + f.rating, 0) / feedback.length).toFixed(1))
-      : 0;
+  const avgRating = feedback.length > 0
+    ? Number((feedback.reduce((s, f) => s + f.rating, 0) / feedback.length).toFixed(1)) : 0;
 
   const payload: DashboardAnalytics = {
     totals,
@@ -1588,11 +1591,7 @@ app.get('/api/admin/analytics', async (c) => {
       createdAt: e.created_at,
     })),
     feedback,
-    feedbackSummary: {
-      total: feedback.length,
-      newCount,
-      avgRating,
-    },
+    feedbackSummary: { total: feedback.length, newCount, avgRating },
     algorithm: algo,
   };
 

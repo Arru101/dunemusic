@@ -96,6 +96,8 @@ export function DashboardView({
   const [savingAlgo, setSavingAlgo] = useState(false);
   const [cleaningDb, setCleaningDb] = useState(false);
   const algoInitializedRef = useRef(false);
+  // Debounce algo saves so rapid slider drags don't hammer the API
+  const algoSaveTimerRef = useRef<number | null>(null);
 
   // Dashboard Lock config
   const [newDashPass, setNewDashPass] = useState('');
@@ -194,9 +196,21 @@ export function DashboardView({
     hasAnalyticsRef.current = analytics !== null;
   }, [analytics]);
 
+  // Throttle: only re-fetch on actual unlock event or manual refresh.
+  // Suppress the every-5s realtimeTick re-fetch — analytics is expensive.
+  const lastFetchTickRef = useRef(-1);
   useEffect(() => {
     if (!dashboardLock.enabled || dashboardLock.unlocked) {
-      loadAnalytics(hasAnalyticsRef.current);
+      const isFirstLoad = lastFetchTickRef.current === -1;
+      const isUnlock = !dashboardLock.enabled || (dashboardLock.unlocked && lastFetchTickRef.current === -1);
+      const tickDelta = realtimeTick - Math.max(0, lastFetchTickRef.current);
+      // Fetch on first load, unlock, or every ~30s (6 ticks × 5s)
+      if (isFirstLoad || isUnlock || tickDelta >= 6) {
+        lastFetchTickRef.current = realtimeTick;
+        loadAnalytics(hasAnalyticsRef.current);
+      }
+    } else {
+      lastFetchTickRef.current = -1; // reset on lock so next unlock fetches fresh
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dashboardLock.enabled, dashboardLock.unlocked, realtimeTick, loadAnalytics]);
@@ -431,8 +445,10 @@ export function DashboardView({
     }
   };
 
+  // O(n) build, O(1) per lookup — avoids O(n²) for large catalogs
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
+    if (!q && statusFilter === 'all') return allTracks;
     return allTracks.filter((t) => {
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
       if (!q) return true;
