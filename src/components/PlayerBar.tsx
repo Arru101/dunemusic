@@ -7,6 +7,7 @@ import {
   ListMusic,
   Loader2,
   Maximize2,
+  Moon,
   Pause,
   Play,
   RefreshCw,
@@ -52,6 +53,9 @@ interface PlayerBarProps {
   isDownloaded?: boolean;
   recentTracks?: TrackDTO[];
   onPlayTrack?: (track: TrackDTO) => void;
+  sleepTimerMode?: 'off' | '15' | '30' | '60' | 'end';
+  sleepTimerRemainingMin?: number | null;
+  onSetSleepTimer?: (mode: 'off' | '15' | '30' | '60' | 'end') => void;
 }
 
 export function PlayerBar({
@@ -84,8 +88,12 @@ export function PlayerBar({
   isDownloaded = false,
   recentTracks = [],
   onPlayTrack,
+  sleepTimerMode = 'off',
+  sleepTimerRemainingMin = null,
+  onSetSleepTimer,
 }: PlayerBarProps) {
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
+  const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
   const isDraggingSeekRef = useRef(false);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const [sheetDragY, setSheetDragY] = useState(0);
@@ -671,6 +679,60 @@ export function PlayerBar({
                 aria-valuetext={`${Math.round((muted ? 0 : volume) * 100)} percent`}
               />
             </div>
+
+            {/* Sleep Timer Row */}
+            {onSetSleepTimer && (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-glass"
+                  style={{
+                    padding: '6px 14px',
+                    fontSize: '0.76rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    color: sleepTimerMode !== 'off' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                  }}
+                  onClick={() => setSleepMenuOpen((o) => !o)}
+                  aria-expanded={sleepMenuOpen}
+                  aria-label="Sleep timer"
+                >
+                  <Moon size={13} />
+                  {sleepTimerMode === 'off'
+                    ? 'Sleep timer'
+                    : sleepTimerMode === 'end'
+                      ? 'Sleep: End of track'
+                      : `Sleep: ${sleepTimerRemainingMin ?? sleepTimerMode}m left`}
+                </button>
+                {sleepMenuOpen && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
+                    {(
+                      [
+                        ['off', 'Off'],
+                        ['15', '15m'],
+                        ['30', '30m'],
+                        ['60', '60m'],
+                        ['end', 'End'],
+                      ] as const
+                    ).map(([val, label]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        className={`genre-pill ${sleepTimerMode === val ? 'active' : ''}`}
+                        style={{ padding: '5px 12px', fontSize: '0.74rem' }}
+                        onClick={() => {
+                          onSetSleepTimer(val);
+                          setSleepMenuOpen(false);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
           </div>
         </div>

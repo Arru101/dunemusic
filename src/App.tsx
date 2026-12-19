@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Compass,
   Heart,
@@ -25,13 +25,23 @@ import { GlobalLockOverlay, GlobalLockSettingsModal } from './components/LockScr
 import { DuneLogo } from './components/DuneLogo';
 import { GenreSlider } from './components/GenreSlider';
 import { TrackList } from './components/TrackList';
-import { UploadModal } from './components/UploadModal';
-import { FeedbackModal } from './components/FeedbackModal';
-import { QueueDrawer } from './components/QueueDrawer';
 import { PlayerBar } from './components/PlayerBar';
-import { DashboardView } from './components/DashboardView';
 import { R2StorageBanner } from './components/R2StorageBanner';
 import { RecentPlayedCds } from './components/RecentPlayedCds';
+
+// Code-split heavy studio dashboard & secondary modals for faster mobile startup
+const DashboardView = lazy(() =>
+  import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const UploadModal = lazy(() =>
+  import('./components/UploadModal').then((m) => ({ default: m.UploadModal }))
+);
+const FeedbackModal = lazy(() =>
+  import('./components/FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
+);
+const QueueDrawer = lazy(() =>
+  import('./components/QueueDrawer').then((m) => ({ default: m.QueueDrawer }))
+);
 
 const BOOT_CACHE_KEY = 'dune_boot_cache_v1';
 const RECENT_PLAYED_KEY = 'dune_recent_played_v1';
@@ -164,6 +174,56 @@ export function App() {
   const lastSavedPlaybackTimeRef = useRef<number>(-1);
   const currentTrackRef = useRef<TrackDTO | null>(null);
   const isPlayingRef = useRef(false);
+  const fadeRafRef = useRef<number>(0);
+  const volumeRef = useRef(volume);
+  const [sleepTimerMode, setSleepTimerMode] = useState<'off' | '15' | '30' | '60' | 'end'>('off');
+  const [sleepTimerEndsAt, setSleepTimerEndsAt] = useState<number | null>(null);
+  const [sleepTimerRemainingMin, setSleepTimerRemainingMin] = useState<number | null>(null);
+
+  useEffect(() => {
+    volumeRef.current = volume;
+  }, [volume]);
+
+  const fadeAudioVolume = useCallback((target: number, durationMs: number, onDone?: () => void) => {
+    const audio = audioRef.current;
+    if (!audio) {
+      onDone?.();
+      return;
+    }
+    if (fadeRafRef.current) {
+      window.cancelAnimationFrame(fadeRafRef.current);
+      fadeRafRef.current = 0;
+    }
+    const startVol = audio.volume;
+    const clampedTarget = Math.min(1, Math.max(0, target));
+    if (durationMs <= 0 || Math.abs(startVol - clampedTarget) < 0.01) {
+      audio.volume = clampedTarget;
+      onDone?.();
+      return;
+    }
+    const startAt = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startAt) / durationMs);
+      // Ease-out curve for natural volume transition
+      const eased = 1 - Math.pow(1 - t, 2);
+      if (audioRef.current) {
+        audioRef.current.volume = Math.min(1, Math.max(0, startVol + (clampedTarget - startVol) * eased));
+      }
+      if (t < 1) {
+        fadeRafRef.current = window.requestAnimationFrame(tick);
+      } else {
+        fadeRafRef.current = 0;
+        onDone?.();
+      }
+    };
+    fadeRafRef.current = window.requestAnimationFrame(tick);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (fadeRafRef.current) window.cancelAnimationFrame(fadeRafRef.current);
+    };
+  }, []);
 
   const broadcastRef = useRef<BroadcastChannel | null>(null);
   const lastSyncRef = useRef<{ version: number; trackCount: number; lastUpdated: number }>({
@@ -685,17 +745,28 @@ export function App() {
         if (audio.paused) {
           try {
             setAudioError(null);
+            audio.volume = muted ? 0 : Math.max(0.05, volumeRef.current * 0.15);
             await audio.play();
             setIsPlaying(true);
+            if (!muted) fadeAudioVolume(volumeRef.current, 220);
           } catch (err) {
             setIsPlaying(false);
+            audio.volume = volumeRef.current;
             if ((err as Error)?.name !== 'NotAllowedError') {
               setAudioError('Tap retry to play.');
             }
           }
         } else {
-          audio.pause();
-          setIsPlaying(false);
+          if (muted) {
+            audio.pause();
+            setIsPlaying(false);
+          } else {
+            fadeAudioVolume(0, 170, () => {
+              audio.pause();
+              audio.volume = volumeRef.current;
+              setIsPlaying(false);
+            });
+          }
         }
         return;
       }
@@ -761,8 +832,10 @@ export function App() {
         audio.src = track.audioUrl;
       }
       try {
+        audio.volume = muted ? 0 : Math.max(0.05, volumeRef.current * 0.12);
         await audio.play();
         setIsPlaying(true);
+        if (!muted) fadeAudioVolume(volumeRef.current, 260);
         api
           .recordPlayEvent({
             trackId: track.id,
@@ -797,12 +870,67 @@ export function App() {
       ).slice(0, 15);
       refreshSmartQueue(track.id, recentIds);
     },
-    [addToast, currentTrack, currentTime, downloadedUrls, duration, ensureAudioAnalyser, notifyOtherTabs, playHistory, refreshSmartQueue]
+    [addToast, currentTrack, currentTime, downloadedUrls, duration, ensureAudioAnalyser, fadeAudioVolume, muted, notifyOtherTabs, playHistory, refreshSmartQueue]
+  );
+
+  // Sleep timer countdown & gentle fade-out pause
+  useEffect(() => {
+    if (sleepTimerMode === 'off' || sleepTimerMode === 'end' || !sleepTimerEndsAt) {
+      setSleepTimerRemainingMin(null);
+      return;
+    }
+    const updateRemaining = () => {
+      const msLeft = sleepTimerEndsAt - Date.now();
+      if (msLeft <= 0) {
+        setSleepTimerMode('off');
+        setSleepTimerEndsAt(null);
+        setSleepTimerRemainingMin(null);
+        const audio = audioRef.current;
+        if (audio && !audio.paused) {
+          fadeAudioVolume(0, 1500, () => {
+            audio.pause();
+            audio.volume = volumeRef.current;
+            setIsPlaying(false);
+          });
+        }
+        addToast('Sleep timer', 'Playback paused gently', 'info');
+        return;
+      }
+      setSleepTimerRemainingMin(Math.max(1, Math.ceil(msLeft / 60000)));
+    };
+    updateRemaining();
+    const interval = window.setInterval(updateRemaining, 15000);
+    return () => window.clearInterval(interval);
+  }, [addToast, fadeAudioVolume, sleepTimerEndsAt, sleepTimerMode]);
+
+  const handleSetSleepTimer = useCallback(
+    (mode: 'off' | '15' | '30' | '60' | 'end') => {
+      setSleepTimerMode(mode);
+      if (mode === 'off' || mode === 'end') {
+        setSleepTimerEndsAt(null);
+        setSleepTimerRemainingMin(null);
+        if (mode === 'end') addToast('Sleep timer', 'Will stop after this track', 'info');
+        else addToast('Sleep timer off', undefined, 'info');
+        return;
+      }
+      const mins = Number(mode);
+      setSleepTimerEndsAt(Date.now() + mins * 60 * 1000);
+      setSleepTimerRemainingMin(mins);
+      addToast('Sleep timer set', `Pausing in ${mins} min`, 'info');
+    },
+    [addToast]
   );
 
   const handleNext = useCallback(
     (fromEnded = false) => {
       if (!currentTrack) return;
+      if (fromEnded && sleepTimerMode === 'end') {
+        setSleepTimerMode('off');
+        setSleepTimerEndsAt(null);
+        setIsPlaying(false);
+        addToast('Sleep timer', 'Stopped at end of track', 'info');
+        return;
+      }
       if (fromEnded && repeat === 'one') {
         progressReportedRef.current.delete(currentTrack.id);
         if (audioRef.current) {
@@ -860,7 +988,7 @@ export function App() {
         playTrack(tracks[(idx + 1) % tracks.length], !fromEnded);
       }
     },
-    [currentTrack, manualQueue, playHistory, playTrack, repeat, shuffle, smartQueue, tracks]
+    [addToast, currentTrack, manualQueue, playHistory, playTrack, repeat, shuffle, sleepTimerMode, smartQueue, tracks]
   );
 
   const handlePrev = useCallback(() => {
@@ -1816,30 +1944,40 @@ export function App() {
                 )}
               </div>
             ) : (
-              <DashboardView
-                dashboardLock={dashboardLock}
-                globalLock={globalLock}
-                appSettings={appSettings}
-                currentTrackId={currentTrack?.id ?? null}
-                isPlaying={isPlaying}
-                realtimeTick={realtimeTick}
-                onLockChange={(scope, next) => {
-                  if (scope === 'dashboard') setDashboardLock(next);
-                  else setGlobalLock(next);
-                  notifyOtherTabs();
-                }}
-                onAppSettingsChange={(next) => {
-                  setAppSettings(next);
-                  document.title = `${next.appName} — Music`;
-                }}
-                onPlayTrack={(tr) => playTrack(tr)}
-                onOpenUpload={() => setUploadOpen(true)}
-                onCatalogMutated={() => {
-                  triggerLiveSync();
-                  notifyOtherTabs();
-                }}
-                onToast={addToast}
-              />
+              <Suspense
+                fallback={
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {[1, 2, 3].map((n) => (
+                      <div key={n} className="skeleton-pulse" style={{ height: 72, borderRadius: 16 }} />
+                    ))}
+                  </div>
+                }
+              >
+                <DashboardView
+                  dashboardLock={dashboardLock}
+                  globalLock={globalLock}
+                  appSettings={appSettings}
+                  currentTrackId={currentTrack?.id ?? null}
+                  isPlaying={isPlaying}
+                  realtimeTick={realtimeTick}
+                  onLockChange={(scope, next) => {
+                    if (scope === 'dashboard') setDashboardLock(next);
+                    else setGlobalLock(next);
+                    notifyOtherTabs();
+                  }}
+                  onAppSettingsChange={(next) => {
+                    setAppSettings(next);
+                    document.title = `${next.appName} — Music`;
+                  }}
+                  onPlayTrack={(tr) => playTrack(tr)}
+                  onOpenUpload={() => setUploadOpen(true)}
+                  onCatalogMutated={() => {
+                    triggerLiveSync();
+                    notifyOtherTabs();
+                  }}
+                  onToast={addToast}
+                />
+              </Suspense>
             )}
           </div>
         </main>
@@ -1938,56 +2076,67 @@ export function App() {
         onDownload={handleDownloadTrack}
         isDownloading={currentTrack ? downloadingIds.has(currentTrack.id) : false}
         isDownloaded={currentTrack ? downloadedUrls.has(currentTrack.audioUrl) : false}
+        sleepTimerMode={sleepTimerMode}
+        sleepTimerRemainingMin={sleepTimerRemainingMin}
+        onSetSleepTimer={handleSetSleepTimer}
       />
 
-      <QueueDrawer
-        open={queueOpen}
-        currentTrack={currentTrack}
-        isPlaying={isPlaying}
-        analyser={analyser}
-        queue={manualQueue}
-        smartQueue={smartQueue}
-        loadingSmart={loadingSmart}
-        shuffle={shuffle}
-        onClose={() => setQueueOpen(false)}
-        onPlayTrack={(t) => playTrack(t)}
-        onRemoveFromQueue={(idx) => setManualQueue((prev) => prev.filter((_, i) => i !== idx))}
-        onClearQueue={() => setManualQueue([])}
-        onRefreshSmart={() => {
-          if (currentTrack) {
-            const recentIds = Array.from(
-              new Set([currentTrack.id, ...playHistory.map((t) => t.id)])
-            ).slice(0, 15);
-            refreshSmartQueue(currentTrack.id, recentIds);
-          }
-        }}
-      />
+      {queueOpen && (
+        <Suspense fallback={null}>
+          <QueueDrawer
+            open={queueOpen}
+            currentTrack={currentTrack}
+            isPlaying={isPlaying}
+            analyser={analyser}
+            queue={manualQueue}
+            smartQueue={smartQueue}
+            loadingSmart={loadingSmart}
+            shuffle={shuffle}
+            onClose={() => setQueueOpen(false)}
+            onPlayTrack={(t) => playTrack(t)}
+            onRemoveFromQueue={(idx) => setManualQueue((prev) => prev.filter((_, i) => i !== idx))}
+            onClearQueue={() => setManualQueue([])}
+            onRefreshSmart={() => {
+              if (currentTrack) {
+                const recentIds = Array.from(
+                  new Set([currentTrack.id, ...playHistory.map((t) => t.id)])
+                ).slice(0, 15);
+                refreshSmartQueue(currentTrack.id, recentIds);
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {uploadOpen && (
-        <UploadModal
-          defaultGenre={selectedGenre !== 'All' ? selectedGenre : undefined}
-          onClose={() => setUploadOpen(false)}
-          onUploaded={(newTrack, autoPlay) => {
-            setTracks((prev) => [newTrack, ...prev.filter((t) => t.id !== newTrack.id)]);
-            setTrending((prev) => [newTrack, ...prev.filter((t) => t.id !== newTrack.id)]);
-            setGenres((prev) => (prev.includes(newTrack.genre) ? prev : [...prev, newTrack.genre]));
-            scheduleUploadSync();
-            if (autoPlay !== false) playTrack(newTrack, false);
-          }}
-          onToast={addToast}
-        />
+        <Suspense fallback={null}>
+          <UploadModal
+            defaultGenre={selectedGenre !== 'All' ? selectedGenre : undefined}
+            onClose={() => setUploadOpen(false)}
+            onUploaded={(newTrack, autoPlay) => {
+              setTracks((prev) => [newTrack, ...prev.filter((t) => t.id !== newTrack.id)]);
+              setTrending((prev) => [newTrack, ...prev.filter((t) => t.id !== newTrack.id)]);
+              setGenres((prev) => (prev.includes(newTrack.genre) ? prev : [...prev, newTrack.genre]));
+              scheduleUploadSync();
+              if (autoPlay !== false) playTrack(newTrack, false);
+            }}
+            onToast={addToast}
+          />
+        </Suspense>
       )}
 
       {feedbackOpen && (
-        <FeedbackModal
-          context={activeTab === 'discover' && selectedGenre !== 'All' ? `discover:${selectedGenre}` : activeTab}
-          onClose={() => setFeedbackOpen(false)}
-          onSubmitted={() => {
-            triggerLiveSync();
-            notifyOtherTabs();
-          }}
-          onToast={addToast}
-        />
+        <Suspense fallback={null}>
+          <FeedbackModal
+            context={activeTab === 'discover' && selectedGenre !== 'All' ? `discover:${selectedGenre}` : activeTab}
+            onClose={() => setFeedbackOpen(false)}
+            onSubmitted={() => {
+              triggerLiveSync();
+              notifyOtherTabs();
+            }}
+            onToast={addToast}
+          />
+        </Suspense>
       )}
 
       {lockModalOpen && (

@@ -1584,7 +1584,6 @@ input[type='range'].dune-range::-moz-range-thumb {
   animation: duneSpin 0.9s linear infinite;
 }
 
-
 /* -- Premium quiet toasts ------------------------------------------- */
 .toast-card {
   position: relative;
@@ -1814,7 +1813,7 @@ input[type='range'].dune-range::-moz-range-thumb {
 
 /* --------------- Premium finish layer --------------- */
 
-/* Tokens � softer, more layered depth */
+/* Tokens — softer, more layered depth */
 :root {
   --shadow-soft: 0 2px 4px rgba(68, 45, 25, 0.04), 0 12px 28px -12px rgba(68, 45, 25, 0.16);
   --shadow-elevated: 0 1px 2px rgba(56, 36, 18, 0.05), 0 18px 40px -14px rgba(56, 36, 18, 0.24), 0 28px 64px -20px rgba(56, 36, 18, 0.18);
@@ -1830,7 +1829,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   --glass-tint: rgba(36, 29, 24, 0.62);
 }
 
-/* Glass primitives � deeper blur, specular top edge, grounded vignette */
+/* Glass primitives — deeper blur, specular top edge, grounded vignette */
 /* Positioning guard: sheened surfaces anchor their ::after locally, but any
    glass surface that is itself fixed-positioned (mini-player) keeps its anchor. */
 .glass-panel,
@@ -1913,7 +1912,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   border-color: rgba(229, 184, 135, 0.26);
 }
 
-/* Shell continuity � sidebar & header share one glass language */
+/* Shell continuity — sidebar & header share one glass language */
 .sidebar {
   background: linear-gradient(180deg, var(--glass-tint) 0%, var(--glass-bg) 82%, rgba(245, 239, 230, 0) 100%);
   backdrop-filter: blur(26px) saturate(165%);
@@ -1935,7 +1934,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   background: rgba(25, 20, 16, 0.7);
 }
 
-/* Controls � press-state physics + consistent focus rings */
+/* Controls — press-state physics + consistent focus rings */
 .btn,
 .btn-icon,
 .nav-item,
@@ -1997,7 +1996,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   box-shadow: var(--ring-accent), inset 0 1px 2px rgba(56, 36, 18, 0.04);
 }
 
-/* Navigation � active rail + gentle slide affordance */
+/* Navigation — active rail + gentle slide affordance */
 .nav-item {
   border-radius: 12px;
 }
@@ -2026,7 +2025,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   box-shadow: inset 0 1px 0 rgba(255, 250, 243, 0.38), 0 6px 16px -6px rgba(184, 93, 40, 0.55);
 }
 
-/* Track rows � hover choreography with index?play crossfade */
+/* Track rows — hover choreography with index?play crossfade */
 .list-player-row {
   transition: background-color 220ms var(--ease-dune), transform 200ms var(--ease-dune),
     box-shadow 220ms var(--ease-dune), border-color 200ms var(--ease-dune);
@@ -2069,7 +2068,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   transition: opacity 150ms ease;
 }
 
-/* Modal � backdrop fade + sheet spring */
+/* Modal — backdrop fade + sheet spring */
 .modal-backdrop {
   animation: backdropIn 240ms ease both;
 }
@@ -2130,7 +2129,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   .modal-sheet, .modal-backdrop { animation: none; }
 }
 
-/* --- Borderless premium finish � overwrites all previous border tokens --- */
+/* --- Borderless premium finish — overwrites all previous border tokens --- */
 
 /* Softer tokens: borders become whispers, not lines */
 :root {
@@ -2163,7 +2162,7 @@ input[type='range'].dune-range::-moz-range-thumb {
     0 40px 80px -28px rgba(0, 0, 0, 0.60);
 }
 
-/* Glass primitives � shadow-only depth, border near-invisible */
+/* Glass primitives — shadow-only depth, border near-invisible */
 .glass-panel {
   background: rgba(252, 247, 241, 0.56);
   backdrop-filter: blur(32px) saturate(180%);
@@ -2244,7 +2243,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   border-color: rgba(229, 184, 135, 0.18);
 }
 
-/* Sidebar � no hard right rule, shadow-only separation */
+/* Sidebar — no hard right rule, shadow-only separation */
 .sidebar {
   border-right: none;
   box-shadow: 2px 0 32px -8px rgba(68, 45, 25, 0.08);
@@ -2254,7 +2253,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   box-shadow: 2px 0 32px -8px rgba(0, 0, 0, 0.42);
 }
 
-/* Header � no hard bottom rule, shadow only */
+/* Header — no hard bottom rule, shadow only */
 .top-header {
   border-bottom: none;
   box-shadow:
@@ -2268,7 +2267,7 @@ input[type='range'].dune-range::-moz-range-thumb {
     0 8px 32px -16px rgba(0, 0, 0, 0.55);
 }
 
-/* Inputs � ghost border, shadow focus */
+/* Inputs — ghost border, shadow focus */
 .input-dune,
 .select-dune {
   border-color: var(--border-input);
@@ -2297,14 +2296,14 @@ input[type='range'].dune-range::-moz-range-thumb {
   box-shadow: 0 0 0 3.5px var(--accent-soft);
 }
 
-/* Header actions pill � no border */
+/* Header actions pill — no border */
 .header-actions-pill {
   border: none;
   box-shadow: none;
   background: transparent;
 }
 
-/* Search KBD hint � no border */
+/* Search KBD hint — no border */
 .search-kbd {
   border: none;
   background: rgba(184, 138, 90, 0.10);
@@ -2314,7 +2313,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   background: rgba(229, 184, 135, 0.10);
 }
 
-/* Nav items � no box, no visible border */
+/* Nav items — no box, no visible border */
 .nav-item {
   border: none;
   outline: none;
@@ -2326,7 +2325,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   border-left: 2.5px solid var(--accent-primary);
 }
 
-/* Genre pills � ghost chip */
+/* Genre pills — ghost chip */
 .genre-pill {
   border-color: rgba(184, 138, 90, 0.16);
   background: rgba(255, 252, 247, 0.52);
@@ -2359,7 +2358,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   border-color: rgba(229, 184, 135, 0.14);
 }
 
-/* Modal sheet � no border, shadow-only floating */
+/* Modal sheet — no border, shadow-only floating */
 .modal-sheet {
   border: none;
   box-shadow: var(--shadow-float), 0 0 0 1px rgba(255, 255, 255, 0.28);
@@ -2369,7 +2368,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   box-shadow: var(--shadow-float), 0 0 0 1px rgba(229, 184, 135, 0.10);
 }
 
-/* Toast cards � no border */
+/* Toast cards — no border */
 .toast-card {
   border: none;
   box-shadow:
@@ -2405,7 +2404,7 @@ input[type='range'].dune-range::-moz-range-thumb {
   border-color: rgba(229, 184, 135, 0.09);
 }
 
-/* Track rows � borderless hover */
+/* Track rows — borderless hover */
 .list-player-row {
   border-radius: 14px;
 }
@@ -2431,7 +2430,7 @@ aside.glass-strong {
   box-shadow: -4px 0 48px -8px rgba(0, 0, 0, 0.56);
 }
 
-/* Range sliders � no border */
+/* Range sliders — no border */
 input[type='range'].dune-range {
   border: none;
   outline: none;
@@ -2473,7 +2472,7 @@ input[type='range'].dune-range {
   display: block;
 }
 
-/* Fix 2: Remove unconditional will-change � promote only on interaction */
+/* Fix 2: Remove unconditional will-change — promote only on interaction */
 .btn,
 .btn-icon,
 .nav-item,
@@ -2498,7 +2497,7 @@ input[type='range'].dune-range {
 
 /* --- Mini-player premium motion ---------------------------------- */
 
-/* 1. Idle breathing float � the bar gently rises when music plays */
+/* 1. Idle breathing float — the bar gently rises when music plays */
 @keyframes playerFloat {
   0%, 100% { transform: translateY(0px);    box-shadow: var(--shadow-float); }
   50%       { transform: translateY(-2.5px); box-shadow: var(--shadow-float), 0 8px 32px -8px rgba(184, 93, 40, 0.18); }
@@ -2515,7 +2514,7 @@ input[type='range'].dune-range {
   box-shadow: var(--shadow-float), 0 10px 36px -8px rgba(184, 93, 40, 0.22);
 }
 
-/* 2. Wave badge � glow halo that breathes with playback */
+/* 2. Wave badge — glow halo that breathes with playback */
 .mini-wave-badge {
   position: relative;
   transition: transform 220ms var(--ease-dune), box-shadow 300ms var(--ease-dune);
@@ -2560,7 +2559,7 @@ input[type='range'].dune-range {
   transform: translateY(4px);
 }
 
-/* 4. Play/pause button � accent glow on active state */
+/* 4. Play/pause button — accent glow on active state */
 .mini-play-btn {
   position: relative;
   overflow: visible !important;
@@ -2608,7 +2607,7 @@ input[type='range'].dune-range {
   100%{ box-shadow: 0 0 0 0   rgba(229, 184, 135, 0);    }
 }
 
-/* 5. Skip/shuffle buttons � micro-slide on hover */
+/* 5. Skip/shuffle buttons — micro-slide on hover */
 .mini-skip-prev:hover  { transform: translateX(-2px); }
 .mini-skip-next:hover  { transform: translateX(2px);  }
 .mini-shuffle:hover    { transform: rotate(-12deg) scale(1.1); }
@@ -2621,7 +2620,7 @@ input[type='range'].dune-range {
   transition: transform 180ms var(--ease-dune) !important;
 }
 
-/* 6. Favorite � heart pop */
+/* 6. Favorite — heart pop */
 .mini-fav-btn {
   transition: transform 200ms var(--ease-dune), color 180ms ease !important;
 }
@@ -2630,7 +2629,7 @@ input[type='range'].dune-range {
   transform: scale(1.35) !important;
 }
 
-/* Scrub bar � widen hit area on hover without layout shift */
+/* Scrub bar — widen hit area on hover without layout shift */
 .mini-seek-row {
   transition: transform 200ms var(--ease-dune);
 }
@@ -2640,7 +2639,7 @@ input[type='range'].dune-range {
   transform-origin: center;
 }
 
-/* 7. Progress edge � sync glow when playing */
+/* 7. Progress edge — sync glow when playing */
 .mini-player.is-playing .mini-progress-fill {
   box-shadow:
     0 0 14px rgba(212, 138, 78, 0.55),
@@ -2671,7 +2670,7 @@ input[type='range'].dune-range {
 
 /* --- 60fps Performance layer -------------------------------------- */
 
-/* Reduce blur on surfaces that stack � compositing budget */
+/* Reduce blur on surfaces that stack — compositing budget */
 .glass-panel {
   backdrop-filter: blur(16px) saturate(160%);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
@@ -2727,7 +2726,7 @@ input[type='range'].dune-range {
   transition: transform 220ms var(--ease-dune), box-shadow 220ms var(--ease-dune);
 }
 
-/* Promote player bar to its own layer once � no layout thrash */
+/* Promote player bar to its own layer once — no layout thrash */
 .mini-player {
   transform: translateZ(0);
   -webkit-transform: translateZ(0);
@@ -2742,12 +2741,12 @@ input[type='range'].dune-range {
   isolation: isolate;
 }
 
-/* Genre pills: only opacity+transform � never width/background recalc */
+/* Genre pills: only opacity+transform — never width/background recalc */
 .genre-pill {
   transition: transform 160ms var(--ease-dune), opacity 140ms ease, box-shadow 180ms var(--ease-dune);
 }
 
-/* Buttons � transform only */
+/* Buttons — transform only */
 .btn-primary {
   transition: transform 160ms var(--ease-dune), box-shadow 180ms var(--ease-dune), opacity 140ms ease;
 }
@@ -2806,7 +2805,7 @@ input[type='range'].dune-range {
   }
 }
 
-/* --- Mobile premium v2 � safe-area, bottom nav, back-nav, animate-enter fix --- */
+/* --- Mobile premium v2 — safe-area, bottom nav, back-nav, animate-enter fix --- */
 
 /* animate-enter: use animation-fill-mode + play-state so it only fires on mount */
 .animate-enter {
@@ -2965,7 +2964,6 @@ body {
     background: var(--glass-strong);
   }
 }
-
 
 /* ─── Recently Played: 3 Mini Professional CDs ─────────────────────────────── */
 .recent-cds-section {
@@ -3200,7 +3198,6 @@ body {
   }
 }
 
-
 /* ─── Premium Polish v3 ────────────────────────────────────────────────────── */
 .recent-cd-stage {
   position: relative;
@@ -3337,7 +3334,6 @@ body {
   }
 }
 
-
 /* Fix: ensure Recently Played CD card text truncates cleanly without overlapping */
 .recent-cd-card {
   min-width: 0;
@@ -3367,7 +3363,6 @@ body {
   white-space: nowrap;
 }
 
-
 /* ─── Genre Slider Drag & Arrow Polish ───────────────────────────────────── */
 .genre-slider-track {
   padding: 4px 4px 6px;
@@ -3393,7 +3388,6 @@ body {
     inset 0 1px 0 rgba(255, 244, 230, 0.12),
     0 8px 22px -6px rgba(0, 0, 0, 0.7);
 }
-
 
 /* ─── Final App-Wide Polish: Borderless Glass, Invisible Scrollbar, Mini-Player Motion ─── */
 
@@ -3567,7 +3561,6 @@ body {
   }
 }
 
-
 /* ─── Minimal Borderless CD-Only Recently Played & Mini-Player Grid Motion ─── */
 .recent-cds-row {
   display: flex;
@@ -3710,7 +3703,6 @@ body {
   }
 }
 
-
 /* ─── Final App-Wide Polish: Short CD Names, Borderless btn-icon, Smooth Player Center ─── */
 
 /* 1. Recent Play: borderless CD + short song name */
@@ -3834,7 +3826,6 @@ body {
   }
 }
 
-
 /* ─── Premium Mini-Player-Grid Animation & Motion Layer ───────────────────── */
 .mini-player {
   animation: miniBarEnter 380ms var(--ease-dune) both;
@@ -3902,7 +3893,6 @@ body {
     animation: none !important;
   }
 }
-
 
 /* ─── Final Glassmorphism & Smoothness Touch ──────────────────────────────── */
 .glass-panel,
@@ -4028,7 +4018,6 @@ body {
   }
 }
 
-
 /* ─── Larger Premium CDs & Fixed-Height Mini-Track-Info ───────────────────── */
 .recent-cds-row {
   gap: 18px;
@@ -4115,7 +4104,6 @@ body {
   line-height: 1.25;
 }
 
-
 /* ─── Expanded Player Fixed-Geometry Layout (zero vertical shift) ─────────── */
 .expanded-player-body {
   position: relative;
@@ -4190,7 +4178,6 @@ body {
   }
 }
 
-
 /* ─── Whole-App Final Polish: Compact Mobile Track Rows & Borderless Toasts ── */
 @media (max-width: 480px) {
   .track-row-duration {
@@ -4222,7 +4209,6 @@ body {
     0 16px 36px -12px rgba(0, 0, 0, 0.72);
 }
 
-
 /* ─── Universal Cross-Browser Compatibility & Zero-Lag Performance ────────── */
 body {
   min-height: 100vh;
@@ -4252,7 +4238,6 @@ body {
     -webkit-backdrop-filter: none;
   }
 }
-
 
 /* ─── Larger Luxury CD Size (Smooth 60fps GPU Spin) ──────────────────────── */
 .recent-cds-row {
@@ -4326,7 +4311,6 @@ body {
   }
 }
 
-
 /* ─── Non-Intrusive Borderless Toast Location & Glass Pill ───────────────── */
 .toast-stack {
   top: 74px;
@@ -4370,7 +4354,7 @@ body {
 /* --- Eco / power-save mode ---------------------------------------
    Applied when tab is hidden OR battery = 20% (not charging).
    Stops every infinite animation so the GPU/CPU idles.
-   One-shot entrance animations (both) are preserved � they already stopped.
+   One-shot entrance animations (both) are preserved — they already stopped.
 ------------------------------------------------------------------ */
 
 [data-power='eco'] .dune-backdrop::after,
@@ -4384,7 +4368,7 @@ body {
   animation-play-state: paused !important;
 }
 
-/* Strip all backdrop-filter in eco mode � biggest GPU win */
+/* Strip all backdrop-filter in eco mode — biggest GPU win */
 [data-power='eco'] .glass-panel,
 [data-power='eco'] .glass-strong,
 [data-power='eco'] .surface-card,
@@ -4399,7 +4383,7 @@ body {
   -webkit-backdrop-filter: none !important;
 }
 
-/* Flatten transition durations � no janky in-flight animations */
+/* Flatten transition durations — no janky in-flight animations */
 [data-power='eco'] *,
 [data-power='eco'] *::before,
 [data-power='eco'] *::after {
@@ -4452,8 +4436,7 @@ body {
   .live-dot { animation: none !important; box-shadow: none !important; }
 }
 
-/* --- 4D CD Discs � Recently Played ---------------------------- */
-
+/* --- 4D CD Discs — Recently Played ---------------------------- */
 
 .cd-disc-wrap {
   isolation: isolate;
@@ -4469,7 +4452,7 @@ body {
   animation-play-state: paused !important;
 }
 
-/* 4D depth � raised disc with multi-layer shadow */
+/* 4D depth — raised disc with multi-layer shadow */
 .cd-disc-wrap > div:first-child {
   box-shadow:
     0 2px 4px rgba(0,0,0,0.18),
