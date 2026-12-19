@@ -142,7 +142,11 @@ async function healDurations(env: Env): Promise<void> {
 
   for (const row of rows.results) {
     try {
-      const obj = await env.MEDIA_BUCKET.get(row.audio_key);
+      // Read only the first 256 KB header slice instead of the entire multi-MB audio file
+      const probeLen = Math.min(262144, row.audio_size || 262144);
+      const obj = await env.MEDIA_BUCKET.get(row.audio_key, {
+        range: { offset: 0, length: probeLen },
+      });
       if (!obj) continue;
       const bytes = new Uint8Array(await obj.arrayBuffer());
       const ext = row.audio_key.split('.').pop()?.toLowerCase() ?? '';
@@ -811,7 +815,10 @@ app.post('/api/tracks/upload', async (c) => {
 
   try {
     await c.env.MEDIA_BUCKET.put(audioKey, audioFile.stream(), {
-      httpMetadata: { contentType: audioMime },
+      httpMetadata: {
+        contentType: audioMime,
+        cacheControl: 'public, max-age=31536000, immutable',
+      },
     });
   } catch (err) {
     return c.json({ error: `Storage upload failed: ${(err as Error).message}` }, 500);
@@ -921,6 +928,10 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
     });
   }
 
+  const edgeCache = (caches as unknown as { default?: Cache }).default;
+  const originUrl = new URL(c.req.url);
+  const canonicalUrl = `${originUrl.origin}/api/media/audio/${encodeURIComponent(id)}?v=${totalSize}`;
+
   if (rangeHeader && rangeHeader.startsWith('bytes=')) {
     const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
     if (match) {
@@ -950,21 +961,76 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
       }
 
       const length = end - start + 1;
+      const chunkCacheKey = new Request(`${canonicalUrl}&r=${start}-${end}`, { method: 'GET' });
+
+      // Serve repeat range chunks straight from Cloudflare Edge Cache (0 R2 ops!)
+      if (edgeCache) {
+        const cached = await edgeCache.match(chunkCacheKey).catch(() => undefined);
+        if (cached) {
+          return new Response(cached.body, {
+            status: 206,
+            headers: {
+              ...baseHeaders,
+              'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+              'Content-Length': String(length),
+              'X-Dune-Cache': 'HIT',
+            },
+          });
+        }
+      }
 
       const obj = await c.env.MEDIA_BUCKET.get(track.audio_key, {
         range: { offset: start, length },
       });
       if (!obj) return c.json({ error: 'Audio object missing in R2' }, 404);
 
-      const body = length <= 5 * 1024 * 1024 ? await obj.arrayBuffer() : obj.body;
-
       incrementR2Ops(c.env, c.executionCtx, 0, 1);
-      return new Response(body, {
+
+      // Stream directly (zero 5 MB Worker RAM buffer) & tee into Edge Cache for repeat plays
+      if (edgeCache && obj.body && length <= 5 * 1024 * 1024) {
+        const [clientBody, cacheBody] = obj.body.tee();
+        const cacheResp = new Response(cacheBody, {
+          status: 200,
+          headers: {
+            'Content-Type': baseHeaders['Content-Type'],
+            'Cache-Control': 'public, max-age=31536000, immutable',
+            'Content-Length': String(length),
+          },
+        });
+        c.executionCtx.waitUntil(edgeCache.put(chunkCacheKey, cacheResp).catch(() => undefined));
+        return new Response(clientBody, {
+          status: 206,
+          headers: {
+            ...baseHeaders,
+            'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+            'Content-Length': String(length),
+            'X-Dune-Cache': 'MISS',
+          },
+        });
+      }
+
+      return new Response(obj.body, {
         status: 206,
         headers: {
           ...baseHeaders,
           'Content-Range': `bytes ${start}-${end}/${totalSize}`,
           'Content-Length': String(length),
+          'X-Dune-Cache': 'BYPASS',
+        },
+      });
+    }
+  }
+
+  const fullCacheKey = new Request(canonicalUrl, { method: 'GET' });
+  if (edgeCache) {
+    const cached = await edgeCache.match(fullCacheKey).catch(() => undefined);
+    if (cached) {
+      return new Response(cached.body, {
+        status: 200,
+        headers: {
+          ...baseHeaders,
+          'Content-Length': String(totalSize),
+          'X-Dune-Cache': 'HIT',
         },
       });
     }
@@ -974,11 +1040,34 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
   if (!obj) return c.json({ error: 'Audio object missing in R2' }, 404);
 
   incrementR2Ops(c.env, c.executionCtx, 0, 1);
+
+  if (edgeCache && obj.body && obj.size <= 15 * 1024 * 1024) {
+    const [clientBody, cacheBody] = obj.body.tee();
+    const cacheResp = new Response(cacheBody, {
+      status: 200,
+      headers: {
+        'Content-Type': baseHeaders['Content-Type'],
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Content-Length': String(obj.size),
+      },
+    });
+    c.executionCtx.waitUntil(edgeCache.put(fullCacheKey, cacheResp).catch(() => undefined));
+    return new Response(clientBody, {
+      status: 200,
+      headers: {
+        ...baseHeaders,
+        'Content-Length': String(obj.size),
+        'X-Dune-Cache': 'MISS',
+      },
+    });
+  }
+
   return new Response(obj.body, {
     status: 200,
     headers: {
       ...baseHeaders,
       'Content-Length': String(obj.size),
+      'X-Dune-Cache': 'BYPASS',
     },
   });
 });

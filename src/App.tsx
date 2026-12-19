@@ -1280,13 +1280,15 @@ export function App() {
       : smartQueue[0] ?? pickFallbackNextTrack(tracks, currentTrack, recentIds, activeSkipped);
     const candidate = manualQueue[0] ?? smartPick ?? nextCandidate;
     if (!candidate || candidate.id === currentTrack.id) return;
+    // Skip R2 preload when the track is already cached offline or the device is offline
+    if (downloadedUrls.has(candidate.audioUrl) || !navigator.onLine) return;
     if (preloadRef.current.dataset.trackId !== candidate.id) {
       preloadRef.current.src = '';
       preloadRef.current.dataset.trackId = candidate.id;
       preloadRef.current.src = candidate.audioUrl;
       // Don't call .load() — setting src triggers preloading automatically
     }
-  }, [nextCandidate, currentTrack, manualQueue, playHistory, shuffle, smartQueue, tracks]);
+  }, [nextCandidate, currentTrack, downloadedUrls, manualQueue, playHistory, shuffle, smartQueue, tracks]);
 
   const handleQueueNext = useCallback(
     (track: TrackDTO) => {
