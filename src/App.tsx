@@ -160,6 +160,7 @@ export function App() {
   const [playHistory, setPlayHistory] = useState<TrackDTO[]>([]);
   const [downloadingIds, setDownloadingIds] = useState<Set<string>>(new Set());
   const [downloadedUrls, setDownloadedUrls] = useState<Set<string>>(new Set());
+  const [offlineOnly, setOfflineOnly] = useState(false);
   const offlineBlobRevokeRef = useRef<(() => void) | null>(null);
   const progressReportedRef = useRef<Set<string>>(new Set());
   const durationSyncedRef = useRef<Set<string>>(new Set());
@@ -1222,6 +1223,7 @@ export function App() {
     const q = searchQuery.trim().toLowerCase();
 
     const filtered = base.filter((t) => {
+      if (offlineOnly && !downloadedUrls.has(t.audioUrl)) return false;
       if (g && g !== 'all') {
         const matchesCat =
           t.genre.toLowerCase() === g ||
@@ -1255,7 +1257,7 @@ export function App() {
       };
       return rank(b) - rank(a);
     });
-  }, [trending, tracks, selectedGenre, searchQuery]);
+  }, [trending, tracks, selectedGenre, searchQuery, offlineOnly, downloadedUrls]);
 
   // Dynamic browser tab title for the active track
   useEffect(() => {
@@ -1266,19 +1268,25 @@ export function App() {
     }
   }, [currentTrack, isPlaying]);
 
-  // Preload next candidate (manual -> smart -> list fallback) for zero-gap transitions
+  // Preload next candidate (manual -> smart/shuffle -> smart fallback) for zero-gap transitions
   useEffect(() => {
-    const idx = currentTrack ? discoverTracks.findIndex((t) => t.id === currentTrack.id) : -1;
-    const listFallback = idx >= 0 && discoverTracks.length > 1 ? discoverTracks[(idx + 1) % discoverTracks.length] : null;
-    const candidate = nextCandidate ?? listFallback;
-    if (!preloadRef.current || !candidate) return;
+    if (!preloadRef.current || !currentTrack) return;
+    const recentIds = Array.from(
+      new Set([currentTrack.id, ...playHistory.map((t) => t.id)])
+    ).slice(0, 15);
+    const activeSkipped = getActiveSkippedIds(sessionSkippedRef.current);
+    const smartPick = shuffle
+      ? pickSmartShuffleTrack(tracks, currentTrack, recentIds, activeSkipped)
+      : smartQueue[0] ?? pickFallbackNextTrack(tracks, currentTrack, recentIds, activeSkipped);
+    const candidate = manualQueue[0] ?? smartPick ?? nextCandidate;
+    if (!candidate || candidate.id === currentTrack.id) return;
     if (preloadRef.current.dataset.trackId !== candidate.id) {
       preloadRef.current.src = '';
       preloadRef.current.dataset.trackId = candidate.id;
       preloadRef.current.src = candidate.audioUrl;
       // Don't call .load() — setting src triggers preloading automatically
     }
-  }, [nextCandidate, currentTrack, discoverTracks]);
+  }, [nextCandidate, currentTrack, manualQueue, playHistory, shuffle, smartQueue, tracks]);
 
   const handleQueueNext = useCallback(
     (track: TrackDTO) => {
@@ -1702,28 +1710,48 @@ export function App() {
                           ? 'Trending'
                           : selectedGenre}
                     </h1>
-                    {discoverTracks[0] ? (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ padding: '8px 16px', fontSize: '0.82rem' }}
-                        onClick={() => playTrack(discoverTracks[0])}
-                      >
-                        <Play size={14} /> Play Top
-                      </button>
-                    ) : selectedGenre !== 'All' || searchQuery.trim() ? (
-                      <button
-                        type="button"
-                        className="btn btn-glass"
-                        style={{ padding: '7px 14px', fontSize: '0.8rem' }}
-                        onClick={() => {
-                          setSelectedGenre('All');
-                          setSearchQuery('');
-                        }}
-                      >
-                        Show All
-                      </button>
-                    ) : null}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      {(downloadedUrls.size > 0 || offlineOnly) && (
+                        <button
+                          type="button"
+                          className={`genre-pill ${offlineOnly ? 'active' : ''}`}
+                          style={{
+                            padding: '6px 12px',
+                            fontSize: '0.78rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                          }}
+                          onClick={() => setOfflineOnly((v) => !v)}
+                          aria-pressed={offlineOnly}
+                        >
+                          <WifiOff size={13} /> Offline ({tracks.filter((t) => downloadedUrls.has(t.audioUrl)).length})
+                        </button>
+                      )}
+                      {discoverTracks[0] ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ padding: '8px 16px', fontSize: '0.82rem' }}
+                          onClick={() => playTrack(discoverTracks[0])}
+                        >
+                          <Play size={14} /> Play Top
+                        </button>
+                      ) : selectedGenre !== 'All' || searchQuery.trim() || offlineOnly ? (
+                        <button
+                          type="button"
+                          className="btn btn-glass"
+                          style={{ padding: '7px 14px', fontSize: '0.8rem' }}
+                          onClick={() => {
+                            setSelectedGenre('All');
+                            setSearchQuery('');
+                            setOfflineOnly(false);
+                          }}
+                        >
+                          Show All
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
 
                   {discoverTracks.length === 0 ? (

@@ -98,6 +98,11 @@ export function PlayerBar({
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const [sheetDragY, setSheetDragY] = useState(0);
   const sheetTouchRef = useRef<{ startY: number; active: boolean }>({ startY: 0, active: false });
+  const miniTouchRef = useRef<{ startX: number; startY: number; active: boolean }>({
+    startX: 0,
+    startY: 0,
+    active: false,
+  });
 
   if (!track) return null;
 
@@ -150,7 +155,36 @@ export function PlayerBar({
   return (
     <>
       {/* Persistent Minimal Glass Mini-Player with Live Waves */}
-      <div className={`mini-player glass-strong${isPlaying ? ' is-playing' : ''}`}>
+      <div
+        className={`mini-player glass-strong${isPlaying ? ' is-playing' : ''}`}
+        onTouchStart={(e) => {
+          const target = e.target as HTMLElement | null;
+          if (target?.closest('button, input, a')) {
+            miniTouchRef.current.active = false;
+            return;
+          }
+          const touch = e.touches[0];
+          if (!touch) return;
+          miniTouchRef.current = { startX: touch.clientX, startY: touch.clientY, active: true };
+        }}
+        onTouchEnd={(e) => {
+          if (!miniTouchRef.current.active) return;
+          miniTouchRef.current.active = false;
+          const touch = e.changedTouches[0];
+          if (!touch) return;
+          const dx = touch.clientX - miniTouchRef.current.startX;
+          const dy = touch.clientY - miniTouchRef.current.startY;
+          const absX = Math.abs(dx);
+          const absY = Math.abs(dy);
+          // Swipe left/right to skip next/prev; swipe up to open expanded wave player
+          if (absX >= 56 && absX > absY * 1.35) {
+            if (dx < 0) onNext();
+            else onPrev();
+          } else if (dy <= -48 && absY > absX * 1.2) {
+            onToggleExpanded(true);
+          }
+        }}
+      >
         {/* Edge-integrated progress accent — blends into the glass border */}
         <div className="mini-progress-edge" aria-hidden="true">
           <div className="mini-progress-fill" style={{ transform: `scaleX(${pct / 100})` }} />
