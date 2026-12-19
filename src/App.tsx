@@ -1493,7 +1493,7 @@ export function App() {
       <div className="app-shell">
         <aside className="sidebar">
           <div style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '4px 6px' }}>
-            <DuneLogo size={36} />
+            <DuneLogo size={36} isPlaying={isPlaying} />
             <div className="sidebar-label">
               <div
                 className="font-display"
@@ -1577,7 +1577,7 @@ export function App() {
               aria-label={appSettings.appName}
               style={{ border: 'none', cursor: 'pointer' }}
             >
-              <DuneLogo size={34} />
+              <DuneLogo size={34} isPlaying={isPlaying} />
             </button>
 
             <div className="search-pill">

@@ -109,7 +109,7 @@ export function GlobalLockOverlay({ lock, isPlaying, onUnlocked }: GlobalLockOve
             justifyContent: 'center',
           }}
         >
-          <DuneLogo size={52} />
+          <DuneLogo size={52} isPlaying={isPlaying} />
           <span
             style={{
               position: 'absolute',
