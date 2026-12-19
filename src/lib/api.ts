@@ -140,6 +140,15 @@ export const api = {
       { method: 'DELETE' }
     ),
 
+  updatePlaylist: (
+    playlistId: string,
+    patch: { name?: string; description?: string; trackIds?: string[] }
+  ) =>
+    apiFetch<{ ok: boolean; playlist: { id: string; name: string; description: string; trackIds?: string[] } }>(
+      `/api/playlists/${encodeURIComponent(playlistId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) }
+    ),
+
   deletePlaylist: (playlistId: string) =>
     apiFetch<{ ok: boolean }>(`/api/playlists/${encodeURIComponent(playlistId)}`, {
       method: 'DELETE',

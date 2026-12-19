@@ -7,11 +7,9 @@ import {
   MessageSquare,
   Moon,
   Play,
-  Plus,
   Search,
   Shield,
   Sun,
-  Trash2,
   Upload,
   WifiOff,
   X,
@@ -41,6 +39,9 @@ const FeedbackModal = lazy(() =>
 );
 const QueueDrawer = lazy(() =>
   import('./components/QueueDrawer').then((m) => ({ default: m.QueueDrawer }))
+);
+const PlaylistsView = lazy(() =>
+  import('./components/PlaylistsView').then((m) => ({ default: m.PlaylistsView }))
 );
 
 const BOOT_CACHE_KEY = 'dune_boot_cache_v1';
@@ -176,6 +177,8 @@ export function App() {
   const isPlayingRef = useRef(false);
   const fadeRafRef = useRef<number>(0);
   const volumeRef = useRef(volume);
+  // Tracks which song ID has already used its one automatic network-blip retry
+  const audioRetryTrackRef = useRef<string | null>(null);
   const [sleepTimerMode, setSleepTimerMode] = useState<'off' | '15' | '30' | '60' | 'end'>('off');
   const [sleepTimerEndsAt, setSleepTimerEndsAt] = useState<number | null>(null);
   const [sleepTimerRemainingMin, setSleepTimerRemainingMin] = useState<number | null>(null);
@@ -617,7 +620,7 @@ export function App() {
     }
   }, []);
 
-  // Real-time sync: BroadcastChannel (0ms tabs) + SSE push (/api/events/stream) + lightweight 5s fallback check
+  // Real-time sync: BroadcastChannel (0ms tabs) + lightweight 5s /api/sync/version poll
   useEffect(() => {
     if (typeof BroadcastChannel !== 'undefined') {
       try {
@@ -626,39 +629,6 @@ export function App() {
         bc.onmessage = () => triggerLiveSync();
       } catch {
         // ignore in restricted contexts
-      }
-    }
-
-    let sse: EventSource | null = null;
-    let sseErrors = 0;
-    if (typeof EventSource !== 'undefined') {
-      try {
-        sse = new EventSource('/api/events/stream');
-        sse.onopen = () => {
-          sseErrors = 0;
-        };
-        sse.onerror = () => {
-          sseErrors += 1;
-          // If blocked/throttled by antivirus/proxy (e.g. Kaspersky HTTPS scan),
-          // close SSE cleanly and rely on the 5s /api/sync/version poll with zero spam.
-          if (sseErrors >= 3) {
-            sse?.close();
-            sse = null;
-          }
-        };
-        sse.addEventListener('sync', (ev) => {
-          sseErrors = 0;
-          try {
-            const msg = JSON.parse((ev as MessageEvent).data) as { type?: string };
-            if (msg.type && msg.type !== 'connected') {
-              triggerLiveSync();
-            }
-          } catch {
-            // ignore malformed SSE frame
-          }
-        });
-      } catch {
-        sse = null;
       }
     }
 
@@ -694,20 +664,14 @@ export function App() {
         triggerLiveSync();
       }
     };
-    const onUnload = () => {
-      sse?.close();
-    };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', onVisibility);
-    window.addEventListener('beforeunload', onUnload);
 
     return () => {
       broadcastRef.current?.close();
-      sse?.close();
       window.clearInterval(versionPoll);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', onVisibility);
-      window.removeEventListener('beforeunload', onUnload);
     };
   }, [triggerLiveSync]);
 
@@ -809,6 +773,7 @@ export function App() {
 
       setAudioError(null);
       setIsBuffering(true);
+      audioRetryTrackRef.current = null;
       restoredPlaybackRef.current = true;
       pendingRestoreSeekRef.current = null;
       lastSavedPlaybackTimeRef.current = -1;
@@ -1455,12 +1420,38 @@ export function App() {
         }}
         onError={(e) => {
           const mediaErr = e.currentTarget.error;
-          // MEDIA_ERR_NETWORK (2) = transient — auto-retry once after 1.5s
-          if (mediaErr?.code === 2) {
+          const activeId = currentTrackRef.current?.id ?? null;
+          // Auto-retry once on transient stream drop (network or aborted decode blip)
+          if (
+            activeId &&
+            audioRetryTrackRef.current !== activeId &&
+            (mediaErr?.code === 2 || mediaErr?.code === 4)
+          ) {
+            audioRetryTrackRef.current = activeId;
+            const resumeAt = e.currentTarget.currentTime || 0;
+            setIsBuffering(true);
             window.setTimeout(() => {
               const a = audioRef.current;
-              if (a && a.src) a.load();
-            }, 1500);
+              if (!a || !a.src || currentTrackRef.current?.id !== activeId) return;
+              const onReady = () => {
+                if (resumeAt > 0 && Number.isFinite(a.duration) && resumeAt < a.duration) {
+                  a.currentTime = resumeAt;
+                }
+                a.play()
+                  .then(() => {
+                    setIsPlaying(true);
+                    setIsBuffering(false);
+                    setAudioError(null);
+                  })
+                  .catch(() => {
+                    setIsBuffering(false);
+                    setIsPlaying(false);
+                    setAudioError('Stream interrupted — tap retry');
+                  });
+              };
+              a.addEventListener('canplay', onReady, { once: true });
+              a.load();
+            }, 800);
             return;
           }
           setIsBuffering(false);
@@ -1834,115 +1825,35 @@ export function App() {
                 )}
               </div>
             ) : activeTab === 'playlists' ? (
-              <div className="animate-enter" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                  <h1 className="font-display" style={{ margin: 0, fontSize: '1.45rem' }}>
-                    Playlists
-                  </h1>
-                  <div style={{ display: 'flex', gap: 8, width: 'min(340px, 100%)' }}>
-                    <input
-                      className="input-dune"
-                      value={newPlaylistName}
-                      onChange={(e) => setNewPlaylistName(e.target.value)}
-                      placeholder="New playlist..."
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleCreatePlaylist();
-                      }}
-                    />
-                    <button type="button" className="btn btn-primary" onClick={handleCreatePlaylist}>
-                      <Plus size={15} /> Add
-                    </button>
+              <Suspense
+                fallback={
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {[1, 2, 3].map((n) => (
+                      <div key={n} className="skeleton-pulse" style={{ height: 60, borderRadius: 14 }} />
+                    ))}
                   </div>
-                </div>
-
-                {playlists.length === 0 ? (
-                  <div className="glass-panel" style={{ borderRadius: 20, padding: 32, textAlign: 'center' }}>
-                    <div style={{ color: 'var(--text-secondary)' }}>No playlists yet</div>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                    {playlists.map((pl) => {
-                      const plTracks = pl.trackIds
-                        .map((id) => tracks.find((t) => t.id === id))
-                        .filter((t): t is TrackDTO => Boolean(t));
-                      return (
-                        <div key={pl.id} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                              <h3 className="font-display" style={{ margin: 0, fontSize: '1.15rem' }}>
-                                {pl.name}
-                              </h3>
-                              <span className="tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                                {plTracks.length}
-                              </span>
-                            </div>
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              {plTracks.length > 0 && (
-                                <button
-                                  className="btn btn-primary"
-                                  style={{ padding: '6px 12px', fontSize: '0.78rem' }}
-                                  onClick={() => {
-                                    const [first, ...rest] = plTracks;
-                                    setManualQueue(rest);
-                                    playTrack(first);
-                                  }}
-                                >
-                                  <Play size={13} /> Play
-                                </button>
-                              )}
-                              <button
-                                className="btn-icon"
-                                onClick={async () => {
-                                  try {
-                                    await api.deletePlaylist(pl.id);
-                                    setPlaylists((prev) => prev.filter((p) => p.id !== pl.id));
-                                    notifyOtherTabs();
-                                    addToast('Playlist deleted', pl.name, 'info');
-                                  } catch (err) {
-                                    addToast('Delete failed', (err as Error).message, 'error');
-                                  }
-                                }}
-                                aria-label={`Delete playlist ${pl.name}`}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </div>
-                          </div>
-
-                          {plTracks.length > 0 && (
-                            <TrackList
-                              tracks={plTracks}
-                              currentTrackId={currentTrack?.id ?? null}
-                              isPlaying={isPlaying}
-                              analyser={analyser}
-                              onPlay={(tr) => playTrack(tr)}
-                              onToggleFavorite={handleToggleFavorite}
-                              onQueueNext={handleQueueNext}
-                              onDownload={handleDownloadTrack}
-                              downloadingIds={downloadingIds}
-                              downloadedUrls={downloadedUrls}
-                              extraAction={(t) => ({
-                                label: 'Remove',
-                                onClick: async () => {
-                                  await api.removeTrackFromPlaylist(pl.id, t.id);
-                                  setPlaylists((prev) =>
-                                    prev.map((p) =>
-                                      p.id === pl.id
-                                        ? { ...p, trackIds: p.trackIds.filter((id) => id !== t.id) }
-                                        : p
-                                    )
-                                  );
-                                  notifyOtherTabs();
-                                },
-                              })}
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+                }
+              >
+                <PlaylistsView
+                  playlists={playlists}
+                  tracks={tracks}
+                  currentTrackId={currentTrack?.id ?? null}
+                  isPlaying={isPlaying}
+                  analyser={analyser}
+                  newPlaylistName={newPlaylistName}
+                  onNewPlaylistNameChange={setNewPlaylistName}
+                  onCreatePlaylist={handleCreatePlaylist}
+                  onUpdatePlaylists={setPlaylists}
+                  onPlayPlaylist={(plTracks) => {
+                    const [first, ...rest] = plTracks;
+                    setManualQueue(rest);
+                    playTrack(first);
+                  }}
+                  onPlayTrack={(tr) => playTrack(tr)}
+                  onNotifyTabs={notifyOtherTabs}
+                  onToast={addToast}
+                />
+              </Suspense>
             ) : (
               <Suspense
                 fallback={

@@ -47,7 +47,7 @@ let opAccClassA = 0;
 let opAccClassB = 0;
 let opAccLastFlush = 0;
 const OP_FLUSH_INTERVAL_MS = 30_000;
-const OP_FLUSH_BATCH_SIZE = 50;
+const OP_FLUSH_BATCH_SIZE = 10;
 
 function r2Month(): string {
   const d = new Date();
@@ -74,11 +74,18 @@ async function flushR2Ops(env: Env, ctx: CtxLike | undefined): Promise<void> {
        class_a = class_a + excluded.class_a,
        class_b = class_b + excluded.class_b,
        updated_at = excluded.updated_at`
-  ).bind(month, a, b, Date.now()).run();
+  )
+    .bind(month, a, b, Date.now())
+    .run()
+    .catch(() => {
+      // Restore deltas on transient D1 failure so no op counts are silently lost
+      opAccClassA += a;
+      opAccClassB += b;
+    });
   if (ctx && typeof ctx.waitUntil === 'function') {
     ctx.waitUntil(work);
   } else {
-    await work.catch(() => undefined);
+    await work;
   }
 }
 
@@ -1130,6 +1137,72 @@ app.delete('/api/playlists/:id/tracks/:trackId', async (c) => {
   publishRealtimeEvent('playlist:updated', { playlistId });
   bumpSync(c.env, c.executionCtx);
   return c.json({ ok: true });
+});
+
+app.patch('/api/playlists/:id', async (c) => {
+  const globalLock = await resolveLockPublicState(c, 'global');
+  if (globalLock.enabled && !globalLock.unlocked) {
+    return c.json({ error: 'Application is locked', code: 'GLOBAL_LOCKED' }, 423);
+  }
+  const userId = c.get('userId');
+  const playlistId = c.req.param('id');
+  const body = await c.req.json<{
+    name?: string;
+    description?: string;
+    trackIds?: string[];
+  }>();
+
+  const pl = await c.env.DB.prepare(
+    `SELECT id, name, description FROM playlists WHERE id = ? AND user_id = ?`
+  )
+    .bind(playlistId, userId)
+    .first<{ id: string; name: string; description: string }>();
+  if (!pl) return c.json({ error: 'Playlist not found' }, 404);
+
+  const nextName =
+    body.name !== undefined ? body.name.trim().slice(0, 80) : pl.name;
+  if (!nextName) return c.json({ error: 'Playlist name cannot be empty' }, 400);
+  const nextDesc =
+    body.description !== undefined ? body.description.trim().slice(0, 240) : pl.description;
+  const now = Date.now();
+
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `UPDATE playlists SET name = ?, description = ?, updated_at = ? WHERE id = ? AND user_id = ?`
+    ).bind(nextName, nextDesc, now, playlistId, userId),
+  ];
+
+  let nextTrackIds: string[] | undefined;
+  if (Array.isArray(body.trackIds)) {
+    const cleanIds = Array.from(
+      new Set(body.trackIds.map((id) => String(id).trim()).filter(Boolean))
+    );
+    nextTrackIds = cleanIds;
+    stmts.push(
+      c.env.DB.prepare(`DELETE FROM playlist_tracks WHERE playlist_id = ?`).bind(playlistId)
+    );
+    cleanIds.forEach((tid, idx) => {
+      stmts.push(
+        c.env.DB.prepare(
+          `INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?, ?, ?, ?)`
+        ).bind(playlistId, tid, idx, now)
+      );
+    });
+  }
+
+  await c.env.DB.batch(stmts);
+  publishRealtimeEvent('playlist:updated', { playlistId });
+  bumpSync(c.env, c.executionCtx);
+
+  return c.json({
+    ok: true,
+    playlist: {
+      id: playlistId,
+      name: nextName,
+      description: nextDesc,
+      ...(nextTrackIds ? { trackIds: nextTrackIds } : {}),
+    },
+  });
 });
 
 app.delete('/api/playlists/:id', async (c) => {
