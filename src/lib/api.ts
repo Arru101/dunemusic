@@ -102,12 +102,23 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getSmartQueue: (currentTrackId: string, recentIds: string[], limit = 8) => {
+  getSmartQueue: (
+    currentTrackId: string,
+    recentIds: string[],
+    limit = 8,
+    options?: { skippedIds?: string[]; mode?: 'smart' | 'shuffle' }
+  ) => {
     const sp = new URLSearchParams({
       currentTrackId,
       recentIds: recentIds.join(','),
       limit: String(limit),
     });
+    if (options?.skippedIds && options.skippedIds.length > 0) {
+      sp.set('skippedIds', options.skippedIds.join(','));
+    }
+    if (options?.mode) {
+      sp.set('mode', options.mode);
+    }
     return apiFetch<SmartQueueResponse>(`/api/queue/smart?${sp.toString()}`);
   },
 

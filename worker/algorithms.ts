@@ -81,19 +81,55 @@ export function computeTrendingFeed(
 }
 
 /**
- * Builds an affinity profile from a user's favorites and play/skip history.
+ * Time-decay multiplier for user listening events (half-life ~14 days).
+ * Recent listens and skips carry stronger weight than weeks-old sessions.
+ */
+function eventRecencyWeight(createdAt: number, now: number): number {
+  const dayMs = 1000 * 60 * 60 * 24;
+  const ageDays = Math.max(0, (now - createdAt) / dayMs);
+  return Math.exp(-ageDays * 0.05);
+}
+
+/**
+ * Harmonic tempo similarity supporting normal, half-time, and double-time BPM matches
+ * (e.g. 75 BPM flows naturally into 150 BPM).
+ */
+function computeBpmSimilarity(anchorBpm?: number | null, candidateBpm?: number | null): number {
+  if (!anchorBpm || !candidateBpm || anchorBpm <= 0 || candidateBpm <= 0) return 0.5;
+  const direct = Math.abs(anchorBpm - candidateBpm);
+  const half = Math.abs(anchorBpm - candidateBpm * 2);
+  const dbl = Math.abs(anchorBpm * 2 - candidateBpm);
+  const bestDiff = Math.min(direct, half + 6, dbl + 6);
+  return Math.max(0, 1 - bestDiff / 45);
+}
+
+/**
+ * Bayesian-smoothed track quality score from completion and skip ratios.
+ */
+function computeQualityScore(track: TrackDTO): number {
+  const plays = Math.max(0, track.playCount || 0);
+  const completes = Math.max(0, track.completeCount || 0);
+  const skips = Math.max(0, track.skipCount || 0);
+  const completionRate = Math.min(1, (completes + 1.6) / (plays + 2.5));
+  const skipRate = Math.min(1, (skips + 0.5) / (plays + 3));
+  return Math.max(0, Math.min(1, completionRate * 0.72 + (1 - skipRate) * 0.28));
+}
+
+/**
+ * Builds a time-decayed affinity profile from a user's favorites and play/skip history.
  */
 function buildUserAffinity(
   tracks: TrackDTO[],
   userEvents: PlayEventRow[],
-  favoriteIds: Set<string>
+  favoriteIds: Set<string>,
+  now = Date.now()
 ) {
   const trackMap = new Map(tracks.map((t) => [t.id, t]));
   const genreScore = new Map<string, number>();
   const moodScore = new Map<string, number>();
   const artistScore = new Map<string, number>();
   const tagScore = new Map<string, number>();
-  const skippedRecently = new Set<string>();
+  const skipPenaltyByTrack = new Map<string, number>();
 
   const addAffinity = (track: TrackDTO, delta: number) => {
     const g = track.genre.toLowerCase();
@@ -116,17 +152,24 @@ function buildUserAffinity(
   for (const ev of userEvents) {
     const t = trackMap.get(ev.track_id);
     if (!t) continue;
+    const decay = eventRecencyWeight(ev.created_at, now);
     if (ev.event_type === 'complete') {
-      addAffinity(t, 1.0);
+      addAffinity(t, 1.0 * decay);
     } else if (ev.event_type === 'progress' && ev.completion_ratio >= 0.55) {
-      addAffinity(t, 0.45);
+      addAffinity(t, 0.45 * decay);
     } else if (ev.event_type === 'skip' && ev.completion_ratio < 0.25) {
-      addAffinity(t, -0.75);
-      skippedRecently.add(t.id);
+      addAffinity(t, -0.75 * decay);
+      // Stronger penalty for recent skips (decays faster than general taste)
+      const skipAgeDays = Math.max(0, (now - ev.created_at) / (1000 * 60 * 60 * 24));
+      const skipDecay = Math.exp(-skipAgeDays * 0.25);
+      skipPenaltyByTrack.set(
+        t.id,
+        Math.min(0.95, (skipPenaltyByTrack.get(t.id) ?? 0) + 0.45 * skipDecay)
+      );
     }
   }
 
-  return { genreScore, moodScore, artistScore, tagScore, skippedRecently };
+  return { genreScore, moodScore, artistScore, tagScore, skipPenaltyByTrack };
 }
 
 /**
@@ -139,7 +182,7 @@ function computePersonalizedForYou(
   favoriteIds: Set<string>,
   config: AlgorithmConfig
 ): TrackDTO[] {
-  const { genreScore, moodScore, artistScore, skippedRecently } = buildUserAffinity(
+  const { genreScore, moodScore, artistScore, skipPenaltyByTrack } = buildUserAffinity(
     tracks,
     userEvents,
     favoriteIds
@@ -151,9 +194,8 @@ function computePersonalizedForYou(
       const m = moodScore.get(track.mood.toLowerCase()) ?? 0;
       const a = artistScore.get(track.artist.toLowerCase()) ?? 0;
       const favBoost = favoriteIds.has(track.id) ? 0.35 : 0;
-      const skipPenalty = skippedRecently.has(track.id) ? -0.45 : 0;
-      const quality =
-        track.playCount > 0 ? Math.min(1, track.completeCount / track.playCount) : 0.7;
+      const skipPenalty = -(skipPenaltyByTrack.get(track.id) ?? 0) * 0.7;
+      const quality = computeQualityScore(track);
 
       const affinityRaw = Math.tanh((g * 0.4 + m * 0.35 + a * 0.25) / 3);
       const score = 0.5 + affinityRaw * 0.42 + quality * 0.2 + favBoost + skipPenalty;
@@ -178,10 +220,21 @@ function computePersonalizedForYou(
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
 }
 
+export interface SmartQueueOptions {
+  skippedIds?: string[];
+  mode?: 'smart' | 'shuffle';
+  now?: number;
+}
+
 /**
- * 3. Smart Queue & Autoplay
- * Ranks next tracks using audio/tag similarity (genre, mood, artist, tags, BPM/duration),
- * recently played avoidance, and user favorites/completion affinity.
+ * 3. Smart Queue & Autoplay (MMR Diversity Re-ranking)
+ * Combines:
+ * - Audio & metadata similarity (genre, mood, artist, tags, harmonic BPM, duration)
+ * - Time-decayed user taste affinity + favorites + Bayesian track quality
+ * - Graded recency avoidance (prevents A -> B -> A ping-pong and recent repeats)
+ * - Session & recent skip cooldown
+ * - Sequential diversity re-ranking (spaces out same artist, album, and long genre streaks)
+ * - Optional 'shuffle' mode for Spotify-style smart dispersion shuffle
  */
 export function computeSmartQueue(
   anchor: TrackDTO | null,
@@ -190,92 +243,256 @@ export function computeSmartQueue(
   userEvents: PlayEventRow[],
   favoriteIds: Set<string>,
   config: AlgorithmConfig,
-  limit = 10
+  limit = 10,
+  options: SmartQueueOptions = {}
 ): TrackDTO[] {
-  const recentSet = new Set(recentPlayedIds);
-  const { genreScore, moodScore, artistScore, tagScore, skippedRecently } = buildUserAffinity(
+  const now = options.now ?? Date.now();
+  const mode = options.mode === 'shuffle' ? 'shuffle' : 'smart';
+  const sessionSkipSet = new Set(options.skippedIds ?? []);
+
+  // Build newest-first recency position map (index 0 = most recently played)
+  const recencyIndex = new Map<string, number>();
+  recentPlayedIds.forEach((id, idx) => {
+    if (id && !recencyIndex.has(id)) recencyIndex.set(id, idx);
+  });
+
+  const { genreScore, moodScore, artistScore, tagScore, skipPenaltyByTrack } = buildUserAffinity(
     candidates,
     userEvents,
-    favoriteIds
+    favoriteIds,
+    now
   );
 
   const pool = candidates.filter((t) => (!anchor || t.id !== anchor.id) && t.status === 'published');
-  if (!anchor) {
+  if (pool.length === 0) return [];
+  if (!anchor && mode === 'smart') {
     return computePersonalizedForYou(pool, userEvents, favoriteIds, config).slice(0, limit);
   }
 
-  const anchorTags = new Set(anchor.tags.map((tag) => tag.toLowerCase()));
+  const anchorTags = new Set((anchor?.tags ?? []).map((tag) => tag.toLowerCase()));
+  const anchorGenre = anchor?.genre.toLowerCase() ?? '';
+  const anchorMood = anchor?.mood.toLowerCase() ?? '';
+  const anchorArtist = anchor?.artist.toLowerCase() ?? '';
 
-  return pool
-    .map((track) => {
-      const genreKey = track.genre.toLowerCase();
-      const moodKey = track.mood.toLowerCase();
-      const artistKey = track.artist.toLowerCase();
+  interface ScoredCandidate {
+    track: TrackDTO;
+    baseScore: number;
+    quality: number;
+    genreKey: string;
+    moodKey: string;
+    artistKey: string;
+    albumKey: string;
+    reasons: string[];
+  }
 
-      const genreSim = genreKey === anchor.genre.toLowerCase() ? 1 : 0;
-      const moodSim = moodKey === anchor.mood.toLowerCase() ? 1 : 0;
-      const artistSim = artistKey === anchor.artist.toLowerCase() ? 1 : 0;
+  // Deterministic seed-free subtle jitter for shuffle so successive refreshes feel fresh
+  const scored: ScoredCandidate[] = pool.map((track) => {
+    const genreKey = track.genre.toLowerCase();
+    const moodKey = track.mood.toLowerCase();
+    const artistKey = track.artist.toLowerCase();
+    const albumKey = (track.album || '').trim().toLowerCase();
 
-      const trackTags = new Set(track.tags.map((t) => t.toLowerCase()));
-      let sharedTags = 0;
-      let tagAffinityRaw = 0;
-      for (const tag of trackTags) {
-        if (anchorTags.has(tag)) sharedTags++;
-        tagAffinityRaw += tagScore.get(tag) ?? 0;
-      }
-      const tagUnion = Math.max(1, new Set([...anchorTags, ...trackTags]).size);
-      const tagSim = sharedTags / tagUnion;
+    const genreSim = anchor && genreKey === anchorGenre ? 1 : 0;
+    const moodSim = anchor && moodKey === anchorMood ? 1 : 0;
+    const artistSim = anchor && artistKey === anchorArtist ? 1 : 0;
 
-      let bpmSim = 0.5;
-      if (anchor.bpm && track.bpm) {
-        const diff = Math.abs(anchor.bpm - track.bpm);
-        bpmSim = Math.max(0, 1 - diff / 45);
-      }
+    const trackTags = new Set(track.tags.map((t) => t.toLowerCase()));
+    let sharedTags = 0;
+    let tagAffinityRaw = 0;
+    for (const tag of trackTags) {
+      if (anchorTags.has(tag)) sharedTags++;
+      tagAffinityRaw += tagScore.get(tag) ?? 0;
+    }
+    const tagUnion = Math.max(1, new Set([...anchorTags, ...trackTags]).size);
+    const tagSim = anchor ? sharedTags / tagUnion : 0;
 
-      const durDiff = Math.abs((anchor.durationSec || 30) - (track.durationSec || 30));
-      const durSim = Math.max(0, 1 - durDiff / 180);
-      const tempoDurationSim = bpmSim * 0.7 + durSim * 0.3;
+    const bpmSim = anchor ? computeBpmSimilarity(anchor.bpm, track.bpm) : 0.5;
+    const durDiff = anchor ? Math.abs((anchor.durationSec || 30) - (track.durationSec || 30)) : 0;
+    const durSim = anchor ? Math.max(0, 1 - durDiff / 180) : 0.5;
+    const tempoDurationSim = bpmSim * 0.72 + durSim * 0.28;
 
-      const similarityScore =
-        genreSim * config.similarityGenreWeight +
+    const similarityScore = anchor
+      ? genreSim * config.similarityGenreWeight +
         moodSim * config.similarityMoodWeight +
         artistSim * config.similarityArtistWeight +
         tempoDurationSim * config.similarityBpmWeight +
-        tagSim * 0.25;
+        tagSim * 0.25
+      : 0.35;
 
-      const favBoost = favoriteIds.has(track.id) ? 0.18 : 0;
-      const userAffinity =
-        Math.tanh(
-          ((genreScore.get(genreKey) ?? 0) +
-            (moodScore.get(moodKey) ?? 0) +
-            (artistScore.get(artistKey) ?? 0) +
-            tagAffinityRaw * 0.5) /
-            4
-        ) * 0.16;
+    const quality = computeQualityScore(track);
+    const favBoost = favoriteIds.has(track.id) ? 0.16 : 0;
+    const userAffinity =
+      Math.tanh(
+        ((genreScore.get(genreKey) ?? 0) +
+          (moodScore.get(moodKey) ?? 0) +
+          (artistScore.get(artistKey) ?? 0) +
+          tagAffinityRaw * 0.5) /
+          4
+      ) * 0.16;
 
-      const recentPenalty = recentSet.has(track.id) ? -0.65 : 0;
-      const skipPenalty = skippedRecently.has(track.id) ? -0.35 : 0;
+    // Graded recency penalty: strongest for just-played tracks (prevents A -> B -> A)
+    let recentPenalty = 0;
+    const rIdx = recencyIndex.get(track.id);
+    if (rIdx !== undefined) {
+      recentPenalty = -Math.max(0.18, 1.35 * Math.exp(-rIdx * 0.28));
+    }
 
-      const totalScore = Math.max(
-        0,
-        similarityScore + favBoost + userAffinity + recentPenalty + skipPenalty
-      );
+    // Immediate session skip cooldown + decayed historical skip penalty
+    const sessionSkipPenalty = sessionSkipSet.has(track.id) ? -1.1 : 0;
+    const histSkipPenalty = -(skipPenaltyByTrack.get(track.id) ?? 0) * 0.65;
 
-      const reasons: string[] = [];
-      if (artistSim) reasons.push('Same artist');
+    let baseScore: number;
+    const reasons: string[] = [];
+
+    if (mode === 'shuffle') {
+      // Smart Shuffle: strong anti-repeat, light taste & quality lift, wide dispersion
+      const explorationNoise = (Math.random() - 0.5) * 0.65;
+      const freshBonus = rIdx === undefined ? 0.25 : 0;
+      baseScore =
+        0.55 +
+        freshBonus +
+        quality * 0.14 +
+        favBoost * 0.65 +
+        userAffinity * 0.55 +
+        similarityScore * 0.12 +
+        recentPenalty +
+        sessionSkipPenalty +
+        histSkipPenalty +
+        explorationNoise;
+
+      reasons.push('Smart shuffle');
+      if (favoriteIds.has(track.id)) reasons.push('Favorite');
+      else if (genreSim) reasons.push(track.genre);
+    } else {
+      // Subtle discovery lift for less-played quality tracks so queues stay fresh
+      const discoveryLift = track.playCount <= 3 && quality >= 0.6 ? 0.08 : 0;
+      const qualityLift = quality * 0.18;
+
+      baseScore =
+        similarityScore +
+        qualityLift +
+        favBoost +
+        userAffinity +
+        discoveryLift +
+        recentPenalty +
+        sessionSkipPenalty +
+        histSkipPenalty;
+
       if (genreSim) reasons.push(track.genre);
       if (moodSim) reasons.push(`${track.mood} mood`);
       if (sharedTags > 0) reasons.push(`${sharedTags} shared tag${sharedTags > 1 ? 's' : ''}`);
       if (bpmSim >= 0.8 && track.bpm) reasons.push(`${track.bpm} BPM`);
-      if (reasons.length === 0) reasons.push('Discovery blend');
+      if (artistSim) reasons.push('Same artist');
+      if (reasons.length === 0) {
+        reasons.push(track.playCount <= 3 ? 'Fresh discovery' : 'Smooth flow');
+      }
+    }
 
-      const pct = Math.min(99, Math.max(42, Math.round(totalScore * 95)));
-      return {
-        ...track,
-        score: Number(totalScore.toFixed(4)),
-        reason: `${reasons.slice(0, 2).join(' • ')} • ${pct}% match`,
-      };
-    })
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-    .slice(0, limit);
+    return {
+      track,
+      baseScore,
+      quality,
+      genreKey,
+      moodKey,
+      artistKey,
+      albumKey,
+      reasons,
+    };
+  });
+
+  // Sequential MMR-style diversity re-ranking so artists/albums/genres don't clump
+  const selected: TrackDTO[] = [];
+  const remaining = [...scored];
+  const artistCounts = new Map<string, number>();
+  const albumCounts = new Map<string, number>();
+  const genreCounts = new Map<string, number>();
+
+  let prevArtist = anchorArtist;
+  let prevAlbum = (anchor?.album || '').trim().toLowerCase();
+  let prevGenre = anchorGenre;
+  let prevBpm = anchor?.bpm ?? null;
+  let genreStreak = anchorGenre ? 1 : 0;
+
+  while (selected.length < limit && remaining.length > 0) {
+    let bestIdx = 0;
+    let bestEffective = -Infinity;
+
+    for (let i = 0; i < remaining.length; i++) {
+      const cand = remaining[i];
+      let effective = cand.baseScore;
+
+      // Strong anti-clustering for back-to-back same artist
+      if (prevArtist && cand.artistKey === prevArtist) {
+        effective -= mode === 'shuffle' ? 0.95 : 0.42;
+      }
+      const seenArtist = artistCounts.get(cand.artistKey) ?? 0;
+      if (seenArtist > 0) {
+        effective -= Math.min(0.45, seenArtist * (mode === 'shuffle' ? 0.25 : 0.14));
+      }
+
+      // Moderate spacing for same album
+      if (prevAlbum && cand.albumKey && cand.albumKey === prevAlbum) {
+        effective -= 0.18;
+      }
+      const seenAlbum = cand.albumKey ? (albumCounts.get(cand.albumKey) ?? 0) : 0;
+      if (seenAlbum > 0) {
+        effective -= Math.min(0.24, seenAlbum * 0.1);
+      }
+
+      // Prevent 3+ same-genre tracks in a row while keeping cohesion
+      if (prevGenre && cand.genreKey === prevGenre) {
+        if (mode === 'shuffle') {
+          effective -= 0.3;
+        } else if (genreStreak >= 2) {
+          effective -= 0.22;
+        }
+      }
+      const seenGenre = genreCounts.get(cand.genreKey) ?? 0;
+      if (seenGenre >= 2) {
+        effective -= (seenGenre - 1) * 0.08;
+      }
+
+      // Gentle BPM transition continuity with the immediately preceding track (smart mode)
+      if (mode === 'smart' && prevBpm && cand.track.bpm) {
+        const flowSim = computeBpmSimilarity(prevBpm, cand.track.bpm);
+        effective += (flowSim - 0.5) * 0.14;
+      }
+
+      if (effective > bestEffective) {
+        bestEffective = effective;
+        bestIdx = i;
+      }
+    }
+
+    const [chosen] = remaining.splice(bestIdx, 1);
+    const normalizedScore = Math.max(0, chosen.baseScore);
+    const pct = Math.min(99, Math.max(30, Math.round(normalizedScore * 90)));
+
+    selected.push({
+      ...chosen.track,
+      score: Number(normalizedScore.toFixed(4)),
+      reason:
+        mode === 'shuffle'
+          ? chosen.reasons.slice(0, 2).join(' • ')
+          : `${chosen.reasons.slice(0, 2).join(' • ')} • ${pct}% match`,
+    });
+
+    artistCounts.set(chosen.artistKey, (artistCounts.get(chosen.artistKey) ?? 0) + 1);
+    if (chosen.albumKey) {
+      albumCounts.set(chosen.albumKey, (albumCounts.get(chosen.albumKey) ?? 0) + 1);
+    }
+    genreCounts.set(chosen.genreKey, (genreCounts.get(chosen.genreKey) ?? 0) + 1);
+
+    if (chosen.genreKey === prevGenre) {
+      genreStreak++;
+    } else {
+      genreStreak = 1;
+    }
+    prevArtist = chosen.artistKey;
+    prevAlbum = chosen.albumKey;
+    prevGenre = chosen.genreKey;
+    prevBpm = chosen.track.bpm ?? null;
+  }
+
+  return selected;
 }

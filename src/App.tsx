@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { AppSettings, BootstrapResponse, LockPublicState, PlaylistDTO, R2OpCounters, RepeatMode, TrackDTO } from '../shared/types';
 import { api } from './lib/api';
+import { getActiveSkippedIds, pickFallbackNextTrack, pickSmartShuffleTrack } from './lib/smartQueue';
 import { downloadTrackForOffline, getCachedOfflineTrackUrls, resolveOfflineAudioSrc } from './lib/download';
 import { ToastContainer, type ToastItem } from './components/ToastContainer';
 import { GlobalLockOverlay, GlobalLockSettingsModal } from './components/LockScreens';
@@ -151,6 +152,8 @@ export function App() {
   const offlineBlobRevokeRef = useRef<(() => void) | null>(null);
   const progressReportedRef = useRef<Set<string>>(new Set());
   const durationSyncedRef = useRef<Set<string>>(new Set());
+  // Tracks songs skipped early in the current session (30m cooldown)
+  const sessionSkippedRef = useRef<Map<string, number>>(new Map());
   // Throttle onTimeUpdate to one React state update per animation frame
   const timeUpdateRafRef = useRef<number>(0);
   const lastTimeUpdateRef = useRef<number>(-1);
@@ -650,19 +653,26 @@ export function App() {
 
   const nextCandidate = manualQueue[0] ?? smartQueue[0] ?? null;
 
-  // Smart Queue refresh
-  const refreshSmartQueue = useCallback(async (anchorId: string, recentIds: string[]) => {
-    if (!anchorId) return;
-    setLoadingSmart(true);
-    try {
-      const res = await api.getSmartQueue(anchorId, recentIds, 8);
-      setSmartQueue(res.items);
-    } catch {
-      // ignore
-    } finally {
-      setLoadingSmart(false);
-    }
-  }, []);
+  // Smart Queue refresh (passes graded recency history, session skips & active mode)
+  const refreshSmartQueue = useCallback(
+    async (anchorId: string, recentIds: string[], modeOverride?: 'smart' | 'shuffle') => {
+      if (!anchorId) return;
+      setLoadingSmart(true);
+      try {
+        const skippedIds = Array.from(getActiveSkippedIds(sessionSkippedRef.current));
+        const res = await api.getSmartQueue(anchorId, recentIds, 8, {
+          skippedIds,
+          mode: modeOverride ?? (shuffle ? 'shuffle' : 'smart'),
+        });
+        setSmartQueue(res.items);
+      } catch {
+        // ignore
+      } finally {
+        setLoadingSmart(false);
+      }
+    },
+    [shuffle]
+  );
 
   const playTrack = useCallback(
     async (track: TrackDTO, recordSkipForPrevious = true) => {
@@ -691,6 +701,7 @@ export function App() {
       }
 
       if (recordSkipForPrevious && currentTrack && duration > 4 && currentTime / duration < 0.25) {
+        sessionSkippedRef.current.set(currentTrack.id, Date.now());
         api
           .recordPlayEvent({
             trackId: currentTrack.id,
@@ -700,6 +711,8 @@ export function App() {
           })
           .catch(() => undefined);
       }
+      // Clear cooldown if user plays this track again
+      sessionSkippedRef.current.delete(track.id);
 
       if (currentTrack) {
         setPlayHistory((prev) => {
@@ -775,7 +788,13 @@ export function App() {
         }
       }
 
-      const recentIds = [track.id, ...playHistory.slice(0, 6).map((t) => t.id)];
+      const recentIds = Array.from(
+        new Set([
+          track.id,
+          ...(currentTrack ? [currentTrack.id] : []),
+          ...playHistory.map((t) => t.id),
+        ])
+      ).slice(0, 15);
       refreshSmartQueue(track.id, recentIds);
     },
     [addToast, currentTrack, currentTime, downloadedUrls, duration, ensureAudioAnalyser, notifyOtherTabs, playHistory, refreshSmartQueue]
@@ -800,9 +819,13 @@ export function App() {
         return;
       }
 
+      const recentIds = Array.from(
+        new Set([currentTrack.id, ...playHistory.map((t) => t.id)])
+      ).slice(0, 15);
+      const activeSkipped = getActiveSkippedIds(sessionSkippedRef.current);
+
       if (shuffle && tracks.length > 1) {
-        const pool = tracks.filter((t) => t.id !== currentTrack.id);
-        const pick = pool[Math.floor(Math.random() * pool.length)];
+        const pick = pickSmartShuffleTrack(tracks, currentTrack, recentIds, activeSkipped);
         if (pick) {
           playTrack(pick, !fromEnded);
           return;
@@ -810,23 +833,34 @@ export function App() {
       }
 
       if (smartQueue.length > 0) {
-        const [next, ...rest] = smartQueue;
-        setSmartQueue(rest);
-        playTrack(next, !fromEnded);
-        return;
+        const nextIdx = smartQueue.findIndex(
+          (t) => t.id !== currentTrack.id && !activeSkipped.has(t.id)
+        );
+        const chosenIdx = nextIdx >= 0 ? nextIdx : smartQueue.findIndex((t) => t.id !== currentTrack.id);
+        if (chosenIdx >= 0) {
+          const next = smartQueue[chosenIdx];
+          const rest = smartQueue.filter((_, i) => i !== chosenIdx);
+          setSmartQueue(rest);
+          playTrack(next, !fromEnded);
+          return;
+        }
       }
 
       if (tracks.length > 0) {
-        const idx = tracks.findIndex((t) => t.id === currentTrack.id);
-        const nextIdx = (idx + 1) % tracks.length;
-        if (nextIdx === 0 && repeat === 'off' && fromEnded) {
+        const fallback = pickFallbackNextTrack(tracks, currentTrack, recentIds, activeSkipped);
+        if (fallback) {
+          playTrack(fallback, !fromEnded);
+          return;
+        }
+        if (repeat === 'off' && fromEnded) {
           setIsPlaying(false);
           return;
         }
-        playTrack(tracks[nextIdx], !fromEnded);
+        const idx = tracks.findIndex((t) => t.id === currentTrack.id);
+        playTrack(tracks[(idx + 1) % tracks.length], !fromEnded);
       }
     },
-    [currentTrack, manualQueue, playTrack, repeat, shuffle, smartQueue, tracks]
+    [currentTrack, manualQueue, playHistory, playTrack, repeat, shuffle, smartQueue, tracks]
   );
 
   const handlePrev = useCallback(() => {
@@ -1864,7 +1898,16 @@ export function App() {
         }}
         onPrev={handlePrev}
         onNext={() => handleNext(false)}
-        onToggleShuffle={() => setShuffle((s) => !s)}
+        onToggleShuffle={() => {
+          const next = !shuffle;
+          setShuffle(next);
+          if (currentTrack) {
+            const recentIds = Array.from(
+              new Set([currentTrack.id, ...playHistory.map((t) => t.id)])
+            ).slice(0, 15);
+            refreshSmartQueue(currentTrack.id, recentIds, next ? 'shuffle' : 'smart');
+          }
+        }}
         onCycleRepeat={() =>
           setRepeat((r) => (r === 'off' ? 'queue' : r === 'queue' ? 'one' : 'off'))
         }
@@ -1901,10 +1944,10 @@ export function App() {
         onClearQueue={() => setManualQueue([])}
         onRefreshSmart={() => {
           if (currentTrack) {
-            refreshSmartQueue(
-              currentTrack.id,
-              playHistory.slice(0, 6).map((t) => t.id)
-            );
+            const recentIds = Array.from(
+              new Set([currentTrack.id, ...playHistory.map((t) => t.id)])
+            ).slice(0, 15);
+            refreshSmartQueue(currentTrack.id, recentIds);
           }
         }}
       />

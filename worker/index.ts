@@ -1227,6 +1227,11 @@ app.get('/api/queue/smart', async (c) => {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+  const skippedIds = (c.req.query('skippedIds') ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const mode = c.req.query('mode') === 'shuffle' ? 'shuffle' : 'smart';
   const limit = Math.min(20, Math.max(1, Number(c.req.query('limit') ?? 8)));
 
   const [tracksRes, favsRes, userEventsRes, algo] = await Promise.all([
@@ -1258,7 +1263,8 @@ app.get('/api/queue/smart', async (c) => {
     userEventsRes.results,
     favoriteIds,
     algo,
-    limit
+    limit,
+    { skippedIds, mode }
   );
 
   return c.json({ items });
