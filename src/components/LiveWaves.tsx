@@ -21,8 +21,8 @@ export function LiveWaves({
 }: LiveWavesProps) {
   const barRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const rafRef = useRef<number>(0);
-  // Cache computed transforms — only write to DOM when value actually changes
   const prevLevels = useRef<number[]>([]);
+  const visibilityHandlerRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const prefersReduced =
@@ -86,14 +86,38 @@ export function LiveWaves({
         }
       }
 
-      // Only schedule next frame if actually playing — idle waves use CSS transition
-      if (isPlaying && !prefersReduced) {
+      // Only schedule next frame if actually playing and tab is visible
+      if (isPlaying && !prefersReduced && !document.hidden) {
         rafRef.current = window.requestAnimationFrame(renderFrame);
+      } else if (isPlaying && !prefersReduced && document.hidden) {
+        // Tab hidden — wait for visibility and resume
+        visibilityHandlerRef.current = () => {
+          if (!document.hidden) {
+            document.removeEventListener('visibilitychange', visibilityHandlerRef.current!);
+            visibilityHandlerRef.current = null;
+            rafRef.current = window.requestAnimationFrame(renderFrame);
+          }
+        };
+        document.addEventListener('visibilitychange', visibilityHandlerRef.current);
       }
     };
 
     if (isPlaying && !prefersReduced) {
-      rafRef.current = window.requestAnimationFrame(renderFrame);
+      // Don't burn CPU/GPU when tab is hidden — MediaSession handles lock screen
+      const startRaf = () => {
+        if (document.hidden) {
+          visibilityHandlerRef.current = () => {
+            if (!document.hidden) {
+              document.removeEventListener('visibilitychange', visibilityHandlerRef.current!);
+              rafRef.current = window.requestAnimationFrame(renderFrame);
+            }
+          };
+          document.addEventListener('visibilitychange', visibilityHandlerRef.current);
+          return;
+        }
+        rafRef.current = window.requestAnimationFrame(renderFrame);
+      };
+      startRaf();
     } else {
       // Set idle state once, let CSS transition handle the rest
       for (let i = 0; i < bars; i++) {
@@ -107,6 +131,10 @@ export function LiveWaves({
       if (rafRef.current) {
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = 0;
+      }
+      if (visibilityHandlerRef.current) {
+        document.removeEventListener('visibilitychange', visibilityHandlerRef.current);
+        visibilityHandlerRef.current = null;
       }
     };
   }, [isPlaying, analyser, bars, variant]);

@@ -353,6 +353,57 @@ export function App() {
     }
   }, [theme]);
 
+  // ── Power manager ────────────────────────────────────────────────
+  // Pauses all GPU/CPU-heavy work when tab is hidden or battery is low.
+  // Sets data-power="eco" on <html> which CSS uses to strip animations.
+  useEffect(() => {
+    let batteryRef: { removeEventListener: Function } | null = null;
+
+    const setPower = (eco: boolean) => {
+      document.documentElement.setAttribute('data-power', eco ? 'eco' : 'full');
+    };
+
+    const checkBattery = async () => {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const nav = navigator as any;
+        if (typeof nav.getBattery !== 'function') return;
+        const bat = await nav.getBattery();
+        batteryRef = bat;
+        const apply = () => {
+          // eco mode: battery ≤ 20% and not charging
+          const eco = !bat.charging && bat.level <= 0.20;
+          setPower(eco || document.hidden);
+        };
+        apply();
+        bat.addEventListener('chargingchange', apply);
+        bat.addEventListener('levelchange', apply);
+      } catch { /* unsupported */ }
+    };
+
+    const onVisibility = () => {
+      setPower(document.hidden);
+      // Also pause the SSE when hidden — the 5s poll wakes it on return
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    checkBattery();
+    setPower(document.hidden);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (batteryRef) {
+        try {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const b = batteryRef as any;
+          b.removeEventListener?.('chargingchange', () => {});
+          b.removeEventListener?.('levelchange', () => {});
+        } catch { /* ignore */ }
+      }
+    };
+  }, []);
+  // ─────────────────────────────────────────────────────────────────
+
   useEffect(() => {
     const onOnline = () => {
       setOnline(true);
@@ -568,7 +619,10 @@ export function App() {
     };
 
     checkVersion();
-    const versionPoll = window.setInterval(checkVersion, 5000);
+    const versionPoll = window.setInterval(() => {
+      // Skip polling entirely when tab is hidden — saves CPU + network
+      if (!document.hidden) checkVersion();
+    }, 5000);
 
     let lastVisSync = 0;
     const onVisibility = () => {

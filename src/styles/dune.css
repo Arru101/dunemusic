@@ -4366,3 +4366,88 @@ body {
     align-items: center;
   }
 }
+
+/* --- Eco / power-save mode ---------------------------------------
+   Applied when tab is hidden OR battery = 20% (not charging).
+   Stops every infinite animation so the GPU/CPU idles.
+   One-shot entrance animations (both) are preserved — they already stopped.
+------------------------------------------------------------------ */
+
+[data-power='eco'] .dune-backdrop::after,
+[data-power='eco'] .live-dot,
+[data-power='eco'] .mini-player.is-playing,
+[data-power='eco'] .mini-wave-badge::before,
+[data-power='eco'] .mini-player.is-playing .mini-play-btn,
+[data-power='eco'] .spin-icon,
+[data-power='eco'] .mini-progress-fill,
+[data-power='eco'] [class*='Loader'] {
+  animation-play-state: paused !important;
+}
+
+/* Strip all backdrop-filter in eco mode — biggest GPU win */
+[data-power='eco'] .glass-panel,
+[data-power='eco'] .glass-strong,
+[data-power='eco'] .surface-card,
+[data-power='eco'] .mini-player,
+[data-power='eco'] .top-header,
+[data-power='eco'] .sidebar,
+[data-power='eco'] .modal-backdrop,
+[data-power='eco'] .btn-glass,
+[data-power='eco'] .genre-pill,
+[data-power='eco'] .header-actions-pill {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Flatten transition durations — no janky in-flight animations */
+[data-power='eco'] *,
+[data-power='eco'] *::before,
+[data-power='eco'] *::after {
+  transition-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+/* Keep backdrop fill readable when blur is gone */
+[data-power='eco'] .glass-panel,
+[data-power='eco'] .glass-strong:not(.mini-player),
+[data-power='eco'] .surface-card {
+  background: var(--glass-strong) !important;
+}
+
+[data-power='eco'] .mini-player {
+  background: var(--glass-strong) !important;
+}
+
+[data-power='eco'] .top-header {
+  background: var(--bg-canvas) !important;
+  box-shadow: 0 1px 0 var(--border-glass) !important;
+}
+
+[data-power='eco'] .sidebar {
+  background: var(--bg-canvas) !important;
+}
+
+/* -- Perpetual animations: convert infinite ? paused ------------ */
+
+/* livePulse dot */
+[data-power='eco'] .live-dot {
+  box-shadow: none !important;
+  opacity: 0.6;
+}
+
+/* backdrop drift */
+[data-power='eco'] .dune-backdrop::after {
+  opacity: 0;
+}
+
+/* Shimmer skeleton */
+[data-power='eco'] .skeleton-pulse {
+  animation: none !important;
+  background: var(--bg-surface) !important;
+}
+
+/* -- Reduced-motion: same treatment ---------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .dune-backdrop::after { display: none; }
+  .live-dot { animation: none !important; box-shadow: none !important; }
+}
