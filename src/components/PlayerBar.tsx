@@ -50,6 +50,8 @@ interface PlayerBarProps {
   onDownload?: (track: TrackDTO) => void;
   isDownloading?: boolean;
   isDownloaded?: boolean;
+  recentTracks?: TrackDTO[];
+  onPlayTrack?: (track: TrackDTO) => void;
 }
 
 export function PlayerBar({
@@ -80,6 +82,8 @@ export function PlayerBar({
   onDownload,
   isDownloading = false,
   isDownloaded = false,
+  recentTracks = [],
+  onPlayTrack,
 }: PlayerBarProps) {
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   const isDraggingSeekRef = useRef(false);
@@ -667,6 +671,150 @@ export function PlayerBar({
                 aria-valuetext={`${Math.round((muted ? 0 : volume) * 100)} percent`}
               />
             </div>
+
+            {/* 4D Recently Played — spinning CD discs */}
+            {recentTracks.length > 0 && (
+              <div style={{ width: '100%', marginTop: 8 }}>
+                <div style={{
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  letterSpacing: '0.08em',
+                  textTransform: 'uppercase',
+                  color: 'var(--text-muted)',
+                  marginBottom: 14,
+                  textAlign: 'center',
+                }}>
+                  Recently Played
+                </div>
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'center',
+                  gap: 'clamp(10px, 4vw, 22px)',
+                  flexWrap: 'nowrap',
+                }}>
+                  {recentTracks.map((rt, i) => (
+                    <button
+                      key={rt.id}
+                      type="button"
+                      onClick={() => onPlayTrack?.(rt)}
+                      aria-label={`Play ${rt.title} by ${rt.artist}`}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: 8,
+                        width: 'clamp(56px, 18vw, 72px)',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {/* CD disc */}
+                      <div className="cd-disc-wrap" style={{
+                        width: 'clamp(56px, 18vw, 72px)',
+                        height: 'clamp(56px, 18vw, 72px)',
+                        borderRadius: '50%',
+                        position: 'relative',
+                        flexShrink: 0,
+                      }}>
+                        {/* Outer ring — grooved vinyl feel */}
+                        <div style={{
+                          position: 'absolute',
+                          inset: 0,
+                          borderRadius: '50%',
+                          background: `conic-gradient(
+                            from 0deg,
+                            ${rt.coverPalette ?? 'var(--accent-warm)'} 0deg,
+                            ${rt.coverPalette ?? 'var(--accent-primary)'} 90deg,
+                            #2a1f18 180deg,
+                            ${rt.coverPalette ?? 'var(--accent-warm)'} 270deg,
+                            ${rt.coverPalette ?? 'var(--accent-primary)'} 360deg
+                          )`,
+                          boxShadow: `0 6px 20px -6px ${rt.coverPalette ?? 'rgba(184,93,40,0.5)'},
+                                      0 0 0 1px rgba(0,0,0,0.18),
+                                      inset 0 0 0 2px rgba(255,255,255,0.08)`,
+                          animation: `cdSpin ${3.5 + i * 0.4}s linear infinite`,
+                          animationPlayState: 'running',
+                        }} />
+                        {/* Groove rings */}
+                        {[0.72, 0.56, 0.42].map((r) => (
+                          <div key={r} style={{
+                            position: 'absolute',
+                            inset: `${(1 - r) * 50}%`,
+                            borderRadius: '50%',
+                            border: '1px solid rgba(0,0,0,0.22)',
+                            pointerEvents: 'none',
+                          }} />
+                        ))}
+                        {/* Center label */}
+                        <div style={{
+                          position: 'absolute',
+                          inset: '32%',
+                          borderRadius: '50%',
+                          background: 'var(--bg-canvas)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.3)',
+                          zIndex: 2,
+                        }}>
+                          <div style={{
+                            width: 5,
+                            height: 5,
+                            borderRadius: '50%',
+                            background: 'var(--text-muted)',
+                            opacity: 0.5,
+                          }} />
+                        </div>
+                        {/* Play icon on hover */}
+                        <div style={{
+                          position: 'absolute',
+                          inset: 0,
+                          borderRadius: '50%',
+                          background: 'rgba(22,18,15,0.42)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          opacity: 0,
+                          transition: 'opacity 180ms ease',
+                          zIndex: 3,
+                        }} className="cd-hover-play">
+                          <Play size={16} style={{ color: '#fffaf3', marginLeft: 2 }} />
+                        </div>
+                      </div>
+                      {/* Track name */}
+                      <div style={{
+                        fontSize: '0.68rem',
+                        fontWeight: 600,
+                        color: 'var(--text-secondary)',
+                        textAlign: 'center',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        width: '100%',
+                        lineHeight: 1.3,
+                      }}>
+                        {rt.title}
+                      </div>
+                      <div style={{
+                        fontSize: '0.62rem',
+                        color: 'var(--text-muted)',
+                        textAlign: 'center',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        width: '100%',
+                        marginTop: -4,
+                      }}>
+                        {rt.artist}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -1877,6 +1877,8 @@ export function App() {
         onToggleQueue={() => setQueueOpen((o) => !o)}
         onToggleExpanded={setPlayerExpanded}
         onRetryAudio={() => currentTrack && playTrack(currentTrack, false)}
+        onPlayTrack={(t) => playTrack(t)}
+        recentTracks={playHistory.slice(0, 4)}
         onDownload={handleDownloadTrack}
         isDownloading={currentTrack ? downloadingIds.has(currentTrack.id) : false}
         isDownloaded={currentTrack ? downloadedUrls.has(currentTrack.audioUrl) : false}

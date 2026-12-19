@@ -4451,3 +4451,52 @@ body {
   .dune-backdrop::after { display: none; }
   .live-dot { animation: none !important; box-shadow: none !important; }
 }
+
+/* --- 4D CD Discs — Recently Played ---------------------------- */
+
+
+.cd-disc-wrap {
+  isolation: isolate;
+}
+
+/* Reveal play icon on hover */
+.cd-disc-wrap:hover .cd-hover-play {
+  opacity: 1 !important;
+}
+
+/* Pause spin on hover so user can read the label */
+.cd-disc-wrap:hover > div:first-child {
+  animation-play-state: paused !important;
+}
+
+/* 4D depth — raised disc with multi-layer shadow */
+.cd-disc-wrap > div:first-child {
+  box-shadow:
+    0 2px 4px rgba(0,0,0,0.18),
+    0 8px 24px -6px rgba(0,0,0,0.42),
+    0 16px 40px -12px rgba(0,0,0,0.28),
+    inset 0 1px 0 rgba(255,255,255,0.14),
+    inset 0 -1px 0 rgba(0,0,0,0.3);
+  transition: box-shadow 240ms var(--ease-dune), transform 240ms var(--ease-dune);
+}
+
+.cd-disc-wrap:hover > div:first-child {
+  transform: translateY(-3px) scale(1.05);
+  box-shadow:
+    0 4px 8px rgba(0,0,0,0.22),
+    0 14px 36px -8px rgba(0,0,0,0.52),
+    0 24px 56px -16px rgba(0,0,0,0.32),
+    inset 0 1px 0 rgba(255,255,255,0.18),
+    inset 0 -1px 0 rgba(0,0,0,0.35);
+}
+
+/* Eco mode: pause CD spin */
+[data-power='eco'] .cd-disc-wrap > div:first-child {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-disc-wrap > div:first-child {
+    animation: none !important;
+  }
+}
