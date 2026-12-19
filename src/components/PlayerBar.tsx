@@ -674,7 +674,7 @@ export function PlayerBar({
 
             {/* 4D Recently Played — spinning CD discs */}
             {recentTracks.length > 0 && (
-              <div style={{ width: '100%', marginTop: 8 }}>
+              <div style={{ width: '100%' }}>
                 <div style={{
                   fontSize: '0.72rem',
                   fontWeight: 700,
