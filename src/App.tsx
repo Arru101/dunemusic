@@ -9,6 +9,7 @@ import {
   Play,
   Search,
   Shield,
+  Smartphone,
   Sun,
   Upload,
   WifiOff,
@@ -1566,6 +1567,27 @@ export function App() {
             <Upload size={15} />
             <span className="sidebar-label">Upload</span>
           </button>
+
+          {typeof navigator !== 'undefined' && !navigator.userAgent.includes('DuneMusicAndroid') && (
+            <a
+              href="/downloads/dune-music.apk"
+              download="DuneMusic.apk"
+              className="btn btn-glass"
+              style={{
+                width: '100%',
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                fontSize: '0.82rem',
+              }}
+              title="Download Dune Music for Android (85 KB)"
+            >
+              <Smartphone size={15} />
+              <span className="sidebar-label">Get Android App</span>
+            </a>
+          )}
         </aside>
 
         <main className="main-area">
@@ -1616,6 +1638,20 @@ export function App() {
             </div>
 
             <div className="header-actions-pill">
+              {typeof navigator !== 'undefined' && !navigator.userAgent.includes('DuneMusicAndroid') && (
+                <a
+                  href="/downloads/dune-music.apk"
+                  download="DuneMusic.apk"
+                  className="header-action-btn"
+                  title="Download Android App (.apk)"
+                  aria-label="Download Android App"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <Smartphone size={15} />
+                  <span className="hide-on-mobile">App</span>
+                </a>
+              )}
+
               <button
                 type="button"
                 className="header-action-btn is-primary"

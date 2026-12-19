@@ -15,3 +15,7 @@ dist/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Android build intermediates & private release keystore
+android/build/
+android/dune-release.jks
