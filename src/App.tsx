@@ -1082,7 +1082,7 @@ export function App() {
     const list: TrackDTO[] = [];
     if (currentTrack) list.push(currentTrack);
     for (const t of playHistory) {
-      if (list.length >= 3) break;
+      if (list.length >= 4) break;
       if (!list.some((x) => x.id === t.id)) list.push(t);
     }
     return list;

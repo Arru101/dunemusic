@@ -24,7 +24,7 @@ export const RecentPlayedCds = memo(function RecentPlayedCds({
       </div>
 
       <div className="recent-cds-row">
-        {tracks.slice(0, 3).map((track) => {
+        {tracks.slice(0, 4).map((track) => {
           const isCurrent = currentTrackId === track.id;
           const spinning = isCurrent && isPlaying;
           const accent = track.coverPalette || '#D48A4E';
