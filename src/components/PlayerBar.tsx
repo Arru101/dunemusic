@@ -692,7 +692,9 @@ export function PlayerBar({
                   gap: 'clamp(10px, 4vw, 22px)',
                   flexWrap: 'nowrap',
                 }}>
-                  {recentTracks.map((rt, i) => (
+                  {recentTracks.map((rt, i) => {
+                    const isActive = rt.id === track.id;
+                    return (
                     <button
                       key={rt.id}
                       type="button"
@@ -732,11 +734,11 @@ export function PlayerBar({
                             ${rt.coverPalette ?? 'var(--accent-warm)'} 270deg,
                             ${rt.coverPalette ?? 'var(--accent-primary)'} 360deg
                           )`,
-                          boxShadow: `0 6px 20px -6px ${rt.coverPalette ?? 'rgba(184,93,40,0.5)'},
-                                      0 0 0 1px rgba(0,0,0,0.18),
-                                      inset 0 0 0 2px rgba(255,255,255,0.08)`,
+                          boxShadow: isActive
+                            ? `0 0 0 2.5px var(--accent-primary), 0 6px 24px -6px ${rt.coverPalette ?? 'rgba(184,93,40,0.7)'}, 0 0 0 1px rgba(0,0,0,0.18), inset 0 0 0 2px rgba(255,255,255,0.08)`
+                            : `0 6px 20px -6px ${rt.coverPalette ?? 'rgba(184,93,40,0.5)'}, 0 0 0 1px rgba(0,0,0,0.18), inset 0 0 0 2px rgba(255,255,255,0.08)`,
                           animation: `cdSpin ${3.5 + i * 0.4}s linear infinite`,
-                          animationPlayState: 'running',
+                          animationPlayState: isActive && isPlaying ? 'running' : 'paused',
                         }} />
                         {/* Groove rings */}
                         {[0.72, 0.56, 0.42].map((r) => (
@@ -764,31 +766,34 @@ export function PlayerBar({
                             width: 5,
                             height: 5,
                             borderRadius: '50%',
-                            background: 'var(--text-muted)',
-                            opacity: 0.5,
+                            background: isActive ? 'var(--accent-primary)' : 'var(--text-muted)',
+                            opacity: isActive ? 1 : 0.5,
+                            boxShadow: isActive ? '0 0 6px var(--accent-primary)' : 'none',
                           }} />
                         </div>
-                        {/* Play icon on hover */}
-                        <div style={{
-                          position: 'absolute',
-                          inset: 0,
-                          borderRadius: '50%',
-                          background: 'rgba(22,18,15,0.42)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          opacity: 0,
-                          transition: 'opacity 180ms ease',
-                          zIndex: 3,
-                        }} className="cd-hover-play">
-                          <Play size={16} style={{ color: '#fffaf3', marginLeft: 2 }} />
-                        </div>
+                        {/* Play icon on hover (hide for currently playing) */}
+                        {!isActive && (
+                          <div style={{
+                            position: 'absolute',
+                            inset: 0,
+                            borderRadius: '50%',
+                            background: 'rgba(22,18,15,0.42)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            opacity: 0,
+                            transition: 'opacity 180ms ease',
+                            zIndex: 3,
+                          }} className="cd-hover-play">
+                            <Play size={16} style={{ color: '#fffaf3', marginLeft: 2 }} />
+                          </div>
+                        )}
                       </div>
                       {/* Track name */}
                       <div style={{
                         fontSize: '0.68rem',
-                        fontWeight: 600,
-                        color: 'var(--text-secondary)',
+                        fontWeight: isActive ? 700 : 600,
+                        color: isActive ? 'var(--accent-primary)' : 'var(--text-secondary)',
                         textAlign: 'center',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
@@ -811,7 +816,8 @@ export function PlayerBar({
                         {rt.artist}
                       </div>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

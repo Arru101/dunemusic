@@ -1878,7 +1878,10 @@ export function App() {
         onToggleExpanded={setPlayerExpanded}
         onRetryAudio={() => currentTrack && playTrack(currentTrack, false)}
         onPlayTrack={(t) => playTrack(t)}
-        recentTracks={playHistory.slice(0, 4)}
+        recentTracks={[
+          ...(currentTrack ? [currentTrack] : []),
+          ...playHistory.filter((t) => t.id !== currentTrack?.id).slice(0, 3),
+        ]}
         onDownload={handleDownloadTrack}
         isDownloading={currentTrack ? downloadingIds.has(currentTrack.id) : false}
         isDownloaded={currentTrack ? downloadedUrls.has(currentTrack.audioUrl) : false}
