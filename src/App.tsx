@@ -817,6 +817,7 @@ export function App() {
           .catch(() => undefined);
       } catch (err) {
         const errName = (err as Error)?.name;
+        audio.volume = volumeRef.current;
         if (errName === 'AbortError') return;
         setIsPlaying(false);
         setIsBuffering(false);
@@ -1269,8 +1270,21 @@ export function App() {
   }, [currentTrack, isPlaying]);
 
   // Preload next candidate (manual -> smart/shuffle -> smart fallback) for zero-gap transitions
+  // In shuffle mode, keep the preloaded track sticky for the active song so we don't re-roll & abort R2 requests
   useEffect(() => {
     if (!preloadRef.current || !currentTrack) return;
+    const preloadedId = preloadRef.current.dataset.trackId;
+    const preloadedAnchor = preloadRef.current.dataset.anchorId;
+    if (
+      shuffle &&
+      !manualQueue[0] &&
+      preloadedId &&
+      preloadedId !== currentTrack.id &&
+      preloadedAnchor === currentTrack.id &&
+      tracks.some((t) => t.id === preloadedId)
+    ) {
+      return;
+    }
     const recentIds = Array.from(
       new Set([currentTrack.id, ...playHistory.map((t) => t.id)])
     ).slice(0, 15);
@@ -1282,9 +1296,10 @@ export function App() {
     if (!candidate || candidate.id === currentTrack.id) return;
     // Skip R2 preload when the track is already cached offline or the device is offline
     if (downloadedUrls.has(candidate.audioUrl) || !navigator.onLine) return;
-    if (preloadRef.current.dataset.trackId !== candidate.id) {
+    if (preloadedId !== candidate.id) {
       preloadRef.current.src = '';
       preloadRef.current.dataset.trackId = candidate.id;
+      preloadRef.current.dataset.anchorId = currentTrack.id;
       preloadRef.current.src = candidate.audioUrl;
       // Don't call .load() — setting src triggers preloading automatically
     }
@@ -1444,16 +1459,20 @@ export function App() {
               const a = audioRef.current;
               if (!a || !a.src || currentTrackRef.current?.id !== activeId) return;
               const onReady = () => {
+                // Guard against track switch occurring while retry was loading
+                if (currentTrackRef.current?.id !== activeId) return;
                 if (resumeAt > 0 && Number.isFinite(a.duration) && resumeAt < a.duration) {
                   a.currentTime = resumeAt;
                 }
                 a.play()
                   .then(() => {
+                    if (currentTrackRef.current?.id !== activeId) return;
                     setIsPlaying(true);
                     setIsBuffering(false);
                     setAudioError(null);
                   })
                   .catch(() => {
+                    if (currentTrackRef.current?.id !== activeId) return;
                     setIsBuffering(false);
                     setIsPlaying(false);
                     setAudioError('Stream interrupted — tap retry');

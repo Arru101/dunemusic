@@ -987,7 +987,8 @@ app.on(['GET', 'HEAD'], '/api/media/audio/:id', async (c) => {
       incrementR2Ops(c.env, c.executionCtx, 0, 1);
 
       // Stream directly (zero 5 MB Worker RAM buffer) & tee into Edge Cache for repeat plays
-      if (edgeCache && obj.body && length <= 5 * 1024 * 1024) {
+      // Skip tiny probe requests (< 64 KB, e.g. iOS Safari bytes=0-1) so they don't pollute cache
+      if (edgeCache && obj.body && length >= 65536 && length <= 5 * 1024 * 1024) {
         const [clientBody, cacheBody] = obj.body.tee();
         const cacheResp = new Response(cacheBody, {
           status: 200,
